@@ -1,0 +1,16 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "notGrouped": "bottom",
+  "groupings": [
+    {
+      "title": "Setup",
+      "description": "Install the HackerNews CLI and MCP server.",
+      "skills": ["install-hackernews"]
+    },
+    {
+      "title": "Usage",
+      "description": "Query HackerNews with the CLI and the MCP tools.",
+      "skills": ["hackernews"]
+    }
+  ]
+}

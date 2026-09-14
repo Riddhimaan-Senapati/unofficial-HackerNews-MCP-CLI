@@ -22,10 +22,12 @@ The layers, in order:
   and story-list cap). Add a category or a model field here, not in each
   interface.
 - `src/hn/cli.py` and `src/hn/server.py` do formatting and wire-up only.
-- `skills/hackernews/SKILL.md` is the agent-facing skill. It is the source of
-  truth. The copies under `.claude/skills/` and `.agents/skills/` are local
-  installs from the skills CLI; edit the source, not the copies. The root
-  `skills-lock.json` records that install.
+- `skills/` holds the agent-facing skills and is the source of truth:
+  `hackernews` for using the CLI and MCP server, and `install-hackernews` for
+  installing them. The copies under `.claude/skills/` and `.agents/skills/` are
+  local installs from the skills CLI; edit the source, not the copies. The root
+  `skills-lock.json` records that install, and `skills.sh.json` groups the
+  skills on the skills.sh repo page.
 
 The tools and CLI are read-only by design. The API has no authentication and no
 rate limit. Timestamps are Unix epoch seconds. The `title`, `text`, and `about`
@@ -52,7 +54,7 @@ npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
 ## Change rules
 
 - When behavior changes, update the docs in the same change: `README.md`,
-  `CONTRIBUTING.md`, `RELEASING.md`, `skills/hackernews/SKILL.md`, and this
+  `CONTRIBUTING.md`, `RELEASING.md`, `skills/`, `skills.sh.json`, and this
   file. Do not ship a behavior change without its doc update.
 - Change the smallest file that solves the problem. Do not add a layer or an
   abstraction for one call site.

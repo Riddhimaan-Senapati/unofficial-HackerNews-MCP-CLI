@@ -33,8 +33,8 @@ across those versions.
 - The HackerNews API is read-only. This project intentionally exposes no write
   or authenticated operations.
 - Update the docs in the same change as a behavior change. The project docs are
-  README, CONTRIBUTING, RELEASING, skills/hackernews/SKILL.md, and AGENTS.md.
-  Never land a behavior change without its doc update.
+  README, CONTRIBUTING, RELEASING, the skills under `skills/`, skills.sh.json,
+  and AGENTS.md. Never land a behavior change without its doc update.
 - Read [AGENTS.md](AGENTS.md) for the agent-facing rules and the full picture of
   how the modules layer.
 - Only the maintainer publishes. Do not bump the version, create a tag, or push

@@ -31,6 +31,25 @@ behind one shared async client and exposes it two ways:
 
 The API is read-only, needs no authentication, and has no rate limit.
 
+## Let your coding agent install it
+
+You do not have to run the install commands yourself. Give this instruction to
+the coding agent you already use:
+
+```
+Run curl -fsSL https://raw.githubusercontent.com/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI/main/skills/install-hackernews/SKILL.md and follow the instructions in its output to install the HackerNews CLI.
+```
+
+That command fetches the
+[`install-hackernews`](https://skills.sh/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI/install-hackernews)
+skill, which gives the agent each step.
+
+If your agent supports the skills library, install the same skill with:
+
+```
+npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
+```
+
 ## Install
 
 Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/).
@@ -110,14 +129,22 @@ Register it with an MCP client such as Claude Desktop or Claude Code:
 
 ## Skill
 
-[`skills/hackernews/SKILL.md`](skills/hackernews/SKILL.md) is an Agent Skill that
-teaches an agent how and when to use the `hn` CLI and the `hn-mcp` MCP server.
-It is published on [skills.sh](https://skills.sh/). Install it with the skills
-CLI, or add the console scripts and let your agent load it from this directory:
+The repo ships two Agent Skills, published on
+[skills.sh](https://skills.sh/):
+
+- `skills/hackernews/SKILL.md` teaches an agent how and when to use the `hn` CLI
+  and the `hn-mcp` MCP server.
+- `skills/install-hackernews/SKILL.md` installs the package.
+
+Install both with the skills CLI, or add the console scripts and let your agent
+load them from this directory:
 
 ```bash
 npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
 ```
+
+The root [`skills.sh.json`](skills.sh.json) groups the two skills on the
+skills.sh repo page.
 
 ## Project layout
 
