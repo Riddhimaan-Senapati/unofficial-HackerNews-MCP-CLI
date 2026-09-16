@@ -4,12 +4,12 @@
   "groupings": [
     {
       "title": "Setup",
-      "description": "Install the HackerNews CLI and MCP server.",
+      "description": "Install or upgrade the HackerNews CLI and MCP server with uv.",
       "skills": ["install-hackernews"]
     },
     {
       "title": "Usage",
-      "description": "Query HackerNews with the CLI and the MCP tools.",
+      "description": "Query HackerNews with the CLI, including --json output, and the MCP tools.",
       "skills": ["hackernews"]
     }
   ]

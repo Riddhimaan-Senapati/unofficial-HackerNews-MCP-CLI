@@ -55,11 +55,26 @@ npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
 Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync                    # create the venv and install
-uv run hn stories top     # run the CLI without installing scripts
-# or install the console scripts (hn, hn-mcp) into the environment:
-uv pip install -e .
+uv sync                  # create .venv and install the locked dependencies
+uv run hn stories top   # run the CLI in .venv
+uv run hn-mcp           # run the MCP server in .venv
 ```
+
+To install the published commands outside the project, use an isolated uv tool
+environment:
+
+```bash
+uv tool install hackernews-mcp-cli
+```
+
+Upgrade an existing tool installation with:
+
+```bash
+uv tool upgrade hackernews-mcp-cli
+```
+
+The examples below use the installed commands. From a clone, prefix `hn` and
+`hn-mcp` commands with `uv run`.
 
 ## CLI
 
@@ -85,19 +100,23 @@ hn --version               # print the installed version
 
 Every command takes `--format` (`-f`): `table` (the default), `json`,
 `markdown`, or `text`. Use `json` for scripting; `markdown` and `text` strip
-HTML. For the story lists, `--offset` plus `--limit` must stay within the
-category's cap, 500 stories for top, new, and best, or 200 for ask, show, and
-job.
+HTML. Use `--json` as a shortcut for `--format json`. If you pass both options,
+`--json` takes precedence. For the story lists, `--offset` plus `--limit` must
+stay within the category's cap, 500 stories for top, new, and best, or 200 for
+ask, show, and job.
 
 ```bash
-hn stories top -n 5 --format json | jq -r '.[] | "\(.title) (\(.url // .hn_url))"'
-hn user pg --format json | jq .karma
+hn stories top -n 5 --json | jq -r '.[] | "\(.title) (\(.url // .hn_url))"'
+hn user pg --json | jq .karma
 ```
 
 Run `hn --help` for the full command list, or `hn <command> --help` for that
 command's options and examples.
 
 ## MCP server
+
+The server uses FastMCP 4 and MCP SDK v2. It supports stdio and streamable
+HTTP transports.
 
 Run over stdio, the default transport for MCP clients:
 
@@ -175,6 +194,7 @@ src/hn/
   server.py   # FastMCP server (hn-mcp)
   cli.py      # Typer CLI (hn)
 skills/hackernews/SKILL.md
+skills/install-hackernews/SKILL.md
 tests/        # pytest + respx (mocked API)
 ```
 
@@ -191,7 +211,7 @@ story responses. It mainly helps the long-lived MCP server; the CLI exits
 between commands. `max_item` and `updates` are never cached.
 
 Changing behavior also means updating the docs in the same change: README,
-CONTRIBUTING, RELEASING, the agent skill, and AGENTS.md. Only the maintainer
+CONTRIBUTING, RELEASING, the source skills, and AGENTS.md. Only the maintainer
 publishes a release, so follow RELEASING.md and push a tag only when asked.
 
 Read [AGENTS.md](AGENTS.md) for the agent-facing rules, and

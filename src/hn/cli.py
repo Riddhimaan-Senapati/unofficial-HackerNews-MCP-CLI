@@ -7,7 +7,7 @@ Examples::
     hn item 8863                # a single item
     hn comments 8863            # threaded discussion
     hn user pg                  # a profile
-    hn stories top --format json   # raw JSON for scripting
+    hn stories top --json         # raw JSON for scripting
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
@@ -63,6 +63,14 @@ _FORMAT_OPT = Annotated[
     OutputFormat,
     typer.Option("--format", "-f", help="Output format: table, json, markdown, or text."),
 ]
+_JSON_OPT = Annotated[
+    bool,
+    typer.Option("--json", help="Shortcut for --format json."),
+]
+
+
+def _resolve_format(fmt: OutputFormat, json_output: bool) -> OutputFormat:
+    return OutputFormat.json if json_output else fmt
 
 
 def _run(operation: Callable[[HNClient], Any]) -> Any:
@@ -243,32 +251,23 @@ def _render_comments(tree: list[Comment], fmt: OutputFormat) -> None:
         for node in tree:
             _print_comment(node, indent=0)
         return
-    _write(_comments_markdown(tree) if fmt is OutputFormat.markdown else _comments_text(tree))
+    _write("\n".join(_comment_lines(tree, markdown=fmt is OutputFormat.markdown)))
 
 
-def _comments_markdown(tree: list[Comment], indent: int = 0) -> str:
-    out: list[str] = []
-    for node in tree:
-        pad = "  " * indent
-        out.append(f"{pad}- {node.by or '[deleted]'} ({_relative_time(node.time)})")
-        for line in _plain(node.text).splitlines() or [""]:
-            if line:
-                out.append(f"{pad}  > {line}")
-        if node.replies:
-            out.append(_comments_markdown(node.replies, indent + 1))
-    return "\n".join(out)
-
-
-def _comments_text(tree: list[Comment], indent: int = 0) -> str:
-    out: list[str] = []
+def _comment_lines(tree: list[Comment], *, markdown: bool, indent: int = 0) -> Iterator[str]:
     pad = "  " * indent
     for node in tree:
-        out.append(f"{pad}{node.by or '[deleted]'} ({_relative_time(node.time)})")
-        for line in _plain(node.text).splitlines():
-            out.append(f"{pad}{line}")
-        if node.replies:
-            out.append(_comments_text(node.replies, indent + 1))
-    return "\n".join(out)
+        author = node.by or "[deleted]"
+        if markdown:
+            yield f"{pad}- {author} ({_relative_time(node.time)})"
+            for line in _plain(node.text).splitlines():
+                if line:
+                    yield f"{pad}  > {line}"
+        else:
+            yield f"{pad}{author} ({_relative_time(node.time)})"
+            for line in _plain(node.text).splitlines():
+                yield f"{pad}{line}"
+        yield from _comment_lines(node.replies, markdown=markdown, indent=indent + 1)
 
 
 def _print_comment(node: Comment, indent: int) -> None:
@@ -329,7 +328,7 @@ def _render_user(user: User, fmt: OutputFormat) -> None:
         "Examples:\n"
         "  hn stories top\n"
         "  hn stories ask --limit 5\n"
-        "  hn stories job --offset 20 --format json"
+        "  hn stories job --offset 20 --json"
     )
 )
 def stories(
@@ -341,8 +340,10 @@ def stories(
     ] = 30,
     offset: Annotated[int, typer.Option("--offset", min=0, help="Skip this many stories.")] = 0,
     fmt: _FORMAT_OPT = OutputFormat.table,
+    json_output: _JSON_OPT = False,
 ) -> None:
     """Show stories from a category: top, new, best, ask, show, or job."""
+    fmt = _resolve_format(fmt, json_output)
     if offset + limit > category.max_limit:
         _fail(
             f"{category.title} hold at most {category.max_limit} stories.",
@@ -352,15 +353,17 @@ def stories(
     _render_stories(stories_list, category, fmt)
 
 
-@app.command(epilog="Examples:\n  hn item 8863\n  hn item 8863 --format json")
+@app.command(epilog="Examples:\n  hn item 8863\n  hn item 8863 --json")
 def item(
     item_id: Annotated[int, typer.Argument(help="The numeric item id.")],
     fmt: _FORMAT_OPT = OutputFormat.table,
+    json_output: _JSON_OPT = False,
 ) -> None:
     """Show a single item (story, comment, job, or poll)."""
+    fmt = _resolve_format(fmt, json_output)
     result = _run(lambda hn: hn.get_item(item_id))
     if result is None:
-        _fail(f"No item found with id {item_id}.", "hn stories top --format json")
+        _fail(f"No item found with id {item_id}.", "hn stories top --json")
     _render_item(result, fmt)
 
 
@@ -384,29 +387,34 @@ def comments(
         int, typer.Option("--offset", min=0, help="Skip this many top-level comments.")
     ] = 0,
     fmt: _FORMAT_OPT = OutputFormat.table,
+    json_output: _JSON_OPT = False,
 ) -> None:
     """Show the threaded comment tree for an item."""
+    fmt = _resolve_format(fmt, json_output)
     tree = _run(
         lambda hn: hn.get_comments(item_id, max_depth=depth, max_per_level=limit, offset=offset)
     )
     _render_comments(tree, fmt)
 
 
-@app.command(epilog="Examples:\n  hn user pg\n  hn user pg --format json")
+@app.command(epilog="Examples:\n  hn user pg\n  hn user pg --json")
 def user(
     username: Annotated[str, typer.Argument(help="The case-sensitive username.")],
     fmt: _FORMAT_OPT = OutputFormat.table,
+    json_output: _JSON_OPT = False,
 ) -> None:
     """Show a user's public profile."""
+    fmt = _resolve_format(fmt, json_output)
     result = _run(lambda hn: hn.get_user(username))
     if result is None:
         _fail(f"No user found with username '{username}'.", "hn user pg")
     _render_user(result, fmt)
 
 
-@app.command(epilog="Examples:\n  hn max-item\n  hn max-item --format json")
-def max_item(fmt: _FORMAT_OPT = OutputFormat.text) -> None:
+@app.command(epilog="Examples:\n  hn max-item\n  hn max-item --json")
+def max_item(fmt: _FORMAT_OPT = OutputFormat.text, json_output: _JSON_OPT = False) -> None:
     """Show the id of the most recently created item."""
+    fmt = _resolve_format(fmt, json_output)
     result = _run(lambda hn: hn.get_max_item_id())
     if fmt is OutputFormat.json:
         _emit_json({"max_item_id": result})
@@ -414,9 +422,10 @@ def max_item(fmt: _FORMAT_OPT = OutputFormat.text) -> None:
     _write(str(result))
 
 
-@app.command(epilog="Examples:\n  hn updates\n  hn updates --format json")
-def updates(fmt: _FORMAT_OPT = OutputFormat.text) -> None:
+@app.command(epilog="Examples:\n  hn updates\n  hn updates --json")
+def updates(fmt: _FORMAT_OPT = OutputFormat.text, json_output: _JSON_OPT = False) -> None:
     """Show items and profiles that changed most recently."""
+    fmt = _resolve_format(fmt, json_output)
     result = _run(lambda hn: hn.get_updates())
     if fmt is OutputFormat.json:
         _emit_json(result)

@@ -23,6 +23,19 @@ uv run pytest -q             # tests (all API calls are mocked)
 CI runs the test suite on Python 3.10 through 3.13, so keep changes compatible
 across those versions.
 
+## Updating dependencies
+
+`pyproject.toml` defines the direct dependency minimums. `uv.lock` records the
+complete environment. Use uv for both files:
+
+```bash
+uv lock --upgrade
+uv sync --locked
+uv tree --outdated --depth 1
+```
+
+The final command should list no newer direct dependencies.
+
 ## Guidelines
 
 - Keep the CLI (`src/hn/cli.py`) and MCP server (`src/hn/server.py`) thin. They
@@ -30,6 +43,9 @@ across those versions.
   interfaces never drift.
 - Tests mock the HackerNews API with `respx`; don't make real network calls in
   tests.
+- Keep `--json` equivalent to `--format json` on every CLI command.
+- FastMCP uses MCP SDK v2. Use snake_case protocol fields such as
+  `uri_template`. Do not rely on the temporary camelCase compatibility bridge.
 - The HackerNews API is read-only. This project intentionally exposes no write
   or authenticated operations.
 - Update the docs in the same change as a behavior change. The project docs are

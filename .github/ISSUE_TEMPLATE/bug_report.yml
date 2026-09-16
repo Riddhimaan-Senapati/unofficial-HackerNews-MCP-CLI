@@ -38,7 +38,7 @@ body:
     id: package-version
     attributes:
       label: Package version
-      description: Output of `pip show hackernews-mcp-cli` (or the version you installed).
+      description: Output of `hn --version`.
       placeholder: "0.3.0"
     validations:
       required: true

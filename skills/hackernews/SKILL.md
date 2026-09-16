@@ -1,29 +1,20 @@
 ---
 name: hackernews
 description: >-
-  Browse and query HackerNews from the command line using the `hn` CLI (or the
-  paired FastMCP server). Use this skill whenever the user wants HackerNews
-  content: the front page and top stories, the new, best, Ask HN, Show HN, and
-  job posts, a specific story or comment by id, a threaded comment discussion, a
-  user's profile and karma, the latest item id, or recently changed items. Also
-  use it for scripting over HackerNews data (the `--format json` flag emits raw
-  JSON for piping into `jq`). Triggers include "what's on Hacker News", "top HN
-  stories", "show me Ask HN", "look up HN user pg", and "get the comments on
-  this HN post".
+  Browse HackerNews with the `hn` CLI or its MCP server. Use for current story
+  lists, items, comment threads, user profiles, updates, or JSON output for
+  scripts.
 license: MIT
-author:
-  name: Riddhimaan Senapati
-  url: https://github.com/Riddhimaan-Senapati
 ---
 
-# HackerNews CLI & MCP
+# HackerNews CLI and MCP
 
 A read-only client for the official HackerNews API
 (https://github.com/HackerNews/API). It ships two entry points over one shared
 async client, so both behave the same way:
 
-- **`hn`**, a Typer CLI with Rich tables, for terminal use.
-- **`hn-mcp`**, a FastMCP server exposing the same operations as MCP tools, for
+- `hn`, a Typer CLI with Rich tables, for terminal use.
+- `hn-mcp`, a FastMCP 4 server exposing the same operations as MCP tools, for
   MCP clients like Claude Desktop.
 
 The API needs no authentication and has no rate limit. Timestamps are Unix
@@ -37,14 +28,22 @@ From the project root (uses `uv`):
 uv sync
 ```
 
-Then run either `uv run hn ...` (no install) or install the console scripts with
-`uv pip install -e .` and call `hn` or `hn-mcp` directly.
+Run both commands through uv so they use the project's locked `.venv`:
+
+```bash
+uv run hn stories top
+uv run hn-mcp
+```
+
+The examples below use installed commands. From a clone, prefix each command
+with `uv run`.
 
 ## CLI usage
 
 Every command takes `--format` (`-f`): `table` (the default), `json`,
-`markdown`, or `text`. Use `json` when you need to parse the output; `markdown`
-and `text` strip HTML.
+`markdown`, or `text`. Use `--json` as a shortcut for `--format json`. If you
+pass both options, `--json` takes precedence. Markdown and text output strip
+HTML.
 
 ### Story lists
 
@@ -101,13 +100,13 @@ hn updates             # items and profiles that changed most recently
 
 ```bash
 # Titles + links of the top 5 stories
-hn stories top -n 5 --format json | jq -r '.[] | "\(.title) | \(.url // .hn_url)"'
+hn stories top -n 5 --json | jq -r '.[] | "\(.title) | \(.url // .hn_url)"'
 
 # pg's karma
-hn user pg --format json | jq .karma
+hn user pg --json | jq .karma
 
 # Score of a specific story
-hn item 8863 --format json | jq .score
+hn item 8863 --json | jq .score
 ```
 
 ## MCP server usage

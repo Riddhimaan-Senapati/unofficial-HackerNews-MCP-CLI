@@ -36,7 +36,7 @@ async def test_all_tools_registered():
 async def test_resources_and_prompts_registered():
     async with Client(mcp) as client:
         prompts = {p.name for p in await client.list_prompts()}
-        templates = {t.uriTemplate for t in await client.list_resource_templates()}
+        templates = {t.uri_template for t in await client.list_resource_templates()}
     assert {"daily_digest", "thread_summary"} <= prompts
     assert any(t.startswith("hn://stories/") for t in templates)
     assert any(t.startswith("hn://item/") for t in templates)

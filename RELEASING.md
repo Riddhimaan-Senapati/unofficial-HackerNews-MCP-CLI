@@ -13,33 +13,27 @@ Publishing uses PyPI [Trusted Publishing](https://docs.pypi.org/trusted-publishe
 (OIDC). PyPI trusts this repository and workflow directly, so there is no API
 token or secret stored in the repo.
 
-## One-time PyPI setup
-
-Do this once, before the first tag. The `hackernews-mcp-cli` project does not
-exist on PyPI yet, so you register a *pending* publisher. It becomes a normal
-trusted publisher after the first successful upload.
-
-1. Log in at [pypi.org](https://pypi.org) and enable 2FA (PyPI requires it for
-   uploads).
-2. Open <https://pypi.org/manage/account/publishing/>.
-3. Under "Add a new pending publisher", enter exactly:
-   - PyPI Project Name: `hackernews-mcp-cli`
-   - Owner: `Riddhimaan-Senapati`
-   - Repository name: `unofficial-HackerNews-MCP-CLI`
-   - Workflow name: `release.yml`
-   - Environment name: leave blank (the workflow declares no environment)
-4. Click Add.
-
-No secrets are added to GitHub.
-
 ## Cutting a release
 
-The version comes from the `version` field in
-[`pyproject.toml`](pyproject.toml), so keep the tag and that field in sync.
+Keep the version in [`pyproject.toml`](pyproject.toml),
+[`src/hn/__init__.py`](src/hn/__init__.py), and the package-version placeholder
+in [`.github/ISSUE_TEMPLATE/bug_report.yml`](.github/ISSUE_TEMPLATE/bug_report.yml)
+in sync with the tag.
 
-1. Bump `version` in `pyproject.toml` (for example `0.2.0`).
-2. Commit and push `main`.
-3. Tag and push:
+1. Bump all three version locations.
+2. Refresh the lockfile and run the release checks:
+
+   ```bash
+   uv lock
+   uv sync --locked
+   uv run ruff check .
+   uv run ruff format --check .
+   uv run pytest -q
+   uv build
+   ```
+
+3. Commit and push `main`.
+4. Tag and push:
 
    ```bash
    git tag v0.2.0
@@ -62,16 +56,13 @@ a new version number.
 After the workflow finishes:
 
 ```bash
-uvx hackernews-mcp-cli --help
-# or
-pipx install hackernews-mcp-cli && hn stories top
+uvx --from hackernews-mcp-cli hn --help
+uvx --from hackernews-mcp-cli hn stories top --json
+uvx --from hackernews-mcp-cli hn-mcp --help
 ```
 
 ## Notes
 
-- If you push a tag before finishing the one-time PyPI setup, the publish step
-  fails while the build and GitHub Release steps still succeed. Finish the setup,
-  then re-run the workflow from Actions, Release, Run workflow.
 - To rehearse on TestPyPI, register the same pending publisher at
   [test.pypi.org](https://test.pypi.org), then temporarily add
   `with: { repository-url: https://test.pypi.org/legacy/ }` to the

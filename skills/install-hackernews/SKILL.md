@@ -1,13 +1,9 @@
 ---
 name: install-hackernews
 description: >-
-  Installs the hackernews-mcp-cli command-line client and its MCP server. Use
-  when asked to "install HackerNews CLI", "set up hn", "install
-  hackernews-mcp-cli", or "add the HackerNews MCP server".
+  Install or upgrade the `hn` CLI and its MCP server with uv. Use when asked to
+  set up `hn`, `hackernews-mcp-cli`, or the HackerNews MCP server.
 license: MIT
-author:
-  name: Riddhimaan Senapati
-  url: https://github.com/Riddhimaan-Senapati
 ---
 
 # Install HackerNews CLI
@@ -17,54 +13,47 @@ the terminal and `hn-mcp` for MCP clients.
 
 Follow the steps in order. Run each command and report what it prints.
 
-## 1. Check Python
+## 1. Check uv
 
-The package needs Python 3.10 or newer.
+Use uv for installation and execution.
 
 ```bash
-python --version
+uv --version
 ```
 
-If Python is missing or older than 3.10, stop and tell the user to install a
-newer Python.
+If uv is missing, stop and tell the user to install uv.
 
 ## 2. Install the package
 
-Use `uv` when it is available. It needs no setup and puts the `hn` and `hn-mcp`
-commands on the user's PATH.
+Install the commands in an isolated uv tool environment.
 
 ```bash
 uv tool install hackernews-mcp-cli
 ```
 
-If `uv` is missing but `pipx` is present, use `pipx`.
+If uv reports that the tool is already installed, upgrade it:
 
 ```bash
-pipx install hackernews-mcp-cli
-```
-
-If neither is present, install into the active environment.
-
-```bash
-python -m pip install hackernews-mcp-cli
+uv tool upgrade hackernews-mcp-cli
 ```
 
 ## 3. Verify
 
 ```bash
 hn --version
+hn-mcp --help
 ```
 
-The output looks like `hn, version 0.2.0`. If the shell cannot find `hn`, the
-install directory is not on PATH. Run `uv tool update-shell` and ask the user to
-reopen the shell.
+The output starts with `hn, version`. If the shell cannot find `hn`, the install
+directory is not on PATH. Run `uv tool update-shell` and ask the user to reopen
+the shell.
 
 ## 4. Try it
 
 Fetch the front page to confirm the network works.
 
 ```bash
-hn stories top --limit 5
+hn stories top --limit 5 --json
 ```
 
 ## 5. Register the MCP server
@@ -99,8 +88,6 @@ hn-mcp --http --host 127.0.0.1 --port 8000
 
 - `hn: command not found` after `uv tool install`. The tool directory is not on
   PATH. Run `uv tool update-shell`, then reopen the shell.
-- `error: externally-managed-environment` from `pip`. Do not use `sudo`. Use
-  `uv tool install` or `pipx install` instead.
-- Python older than 3.10. Install a newer Python and repeat step 2.
-- A stale version. Compare `hn --version` with the version on
-  <https://pypi.org/project/hackernews-mcp-cli/>.
+- uv is missing. Install uv, then repeat step 1.
+- A stale version. Run `uv tool upgrade hackernews-mcp-cli`, then repeat step
+  3.

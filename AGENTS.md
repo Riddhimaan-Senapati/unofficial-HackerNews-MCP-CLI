@@ -9,8 +9,8 @@ A read-only client for the official HackerNews API. One shared async client
 backs two entry points:
 
 - `hn`, a Typer CLI (`src/hn/cli.py`) for the terminal.
-- `hn-mcp`, a FastMCP server (`src/hn/server.py`) that exposes the same
-  operations as MCP tools, read-only resources, and prompts.
+- `hn-mcp`, a FastMCP 4 server (`src/hn/server.py`) on MCP SDK v2. It exposes
+  the same operations as MCP tools, read-only resources, and prompts.
 
 The layers, in order:
 
@@ -23,8 +23,9 @@ The layers, in order:
   source of truth for the six story lists (its endpoint stem, display title,
   and story-list cap). Add a category or a model field here, not in each
   interface.
-- `src/hn/cli.py` does formatting and wire-up only, and takes `--format` on
-  every command. `src/hn/server.py` does the same over MCP and also exposes
+- `src/hn/cli.py` does formatting and wire-up only. Every command takes
+  `--format`, and `--json` is a shortcut for `--format json`. `src/hn/server.py`
+  does the same over MCP and also exposes
   `hn://` resources and the `daily_digest` and `thread_summary` prompts.
 - `skills/` holds the agent-facing skills and is the source of truth:
   `hackernews` for using the CLI and MCP server, and `install-hackernews` for
@@ -49,6 +50,14 @@ uv run pytest                    # tests, every API call mocked with respx
 uv build                         # build dist/ artifacts (gitignored)
 ```
 
+Upgrade and verify dependencies with uv:
+
+```bash
+uv lock --upgrade
+uv sync --locked
+uv tree --outdated --depth 1
+```
+
 Install the skill (regenerates the local copies and `skills-lock.json`):
 
 ```bash
@@ -65,6 +74,8 @@ npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
 - Name the real command, flag, file, or symbol, not a description of it.
 - Keep the CLI and the MCP server calling the same client methods. If a method
   changes in `client.py`, update both callers in that change.
+- FastMCP 4 uses MCP SDK v2 field names. Use snake_case fields such as
+  `uri_template`, and do not depend on the camelCase compatibility bridge.
 - Add or update tests for behavior changes. Client and server tests mock the
   API with `respx`. CLI tests use `typer.testing.CliRunner`.
 

@@ -1,10 +1,11 @@
-"""Tests for the Typer CLI, exercising the non-interactive path and `--format`."""
+"""Tests for the Typer CLI, exercising the non-interactive path and output formats."""
 
 from __future__ import annotations
 
 import json
 
 import httpx
+import pytest
 import respx
 from typer.testing import CliRunner
 
@@ -57,6 +58,38 @@ def test_stories_json_is_serializable():
 
 
 @respx.mock
+def test_json_shortcut_works_on_every_command():
+    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[700001]))
+    respx.get(f"{BASE_URL}/item/700001.json").mock(
+        return_value=httpx.Response(200, json={"id": 700001, "type": "story"})
+    )
+    respx.get(f"{BASE_URL}/item/700002.json").mock(
+        return_value=httpx.Response(200, json={"id": 700002, "type": "story"})
+    )
+    respx.get(f"{BASE_URL}/user/json-shortcut.json").mock(
+        return_value=httpx.Response(200, json={"id": "json-shortcut", "created": 1})
+    )
+    respx.get(f"{BASE_URL}/maxitem.json").mock(return_value=httpx.Response(200, json=700003))
+    respx.get(f"{BASE_URL}/updates.json").mock(
+        return_value=httpx.Response(200, json={"items": [700003], "profiles": []})
+    )
+
+    commands = [
+        ["stories", "top", "--limit", "1", "--format", "text", "--json"],
+        ["item", "700001", "--json"],
+        ["comments", "700002", "--json"],
+        ["user", "json-shortcut", "--json"],
+        ["max-item", "--json"],
+        ["updates", "--json"],
+    ]
+
+    for command in commands:
+        result = runner.invoke(app, command)
+        assert result.exit_code == 0, result.output
+        json.loads(result.stdout)
+
+
+@respx.mock
 def test_stories_markdown_format():
     respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[8863]))
     respx.get(f"{BASE_URL}/item/8863.json").mock(
@@ -106,3 +139,35 @@ def test_stories_requires_category():
     result = runner.invoke(app, ["stories"])
     assert result.exit_code != 0
     assert "CATEGORY" in result.output or "missing" in result.output.lower()
+
+
+@pytest.mark.parametrize(
+    ("fmt", "expected"),
+    [
+        (
+            "text",
+            "alice (-)\nRoot\n  bob (-)\n  Child\n    carol (-)\n    Leaf\n",
+        ),
+        (
+            "markdown",
+            "- alice (-)\n  > Root\n  - bob (-)\n    > Child\n    - carol (-)\n      > Leaf\n",
+        ),
+    ],
+)
+@respx.mock
+def test_comments_nested_output(fmt: str, expected: str):
+    items = {
+        1: {"id": 1, "type": "story", "kids": [2]},
+        2: {"id": 2, "type": "comment", "by": "alice", "text": "<p>Root</p>", "kids": [3]},
+        3: {"id": 3, "type": "comment", "by": "bob", "text": "Child", "kids": [4]},
+        4: {"id": 4, "type": "comment", "by": "carol", "text": "<i>Leaf</i>"},
+    }
+    for item_id, item in items.items():
+        respx.get(f"{BASE_URL}/item/{item_id}.json").mock(
+            return_value=httpx.Response(200, json=item)
+        )
+
+    result = runner.invoke(app, ["comments", "1", "--depth", "2", "--format", fmt])
+
+    assert result.exit_code == 0
+    assert result.stdout == expected
