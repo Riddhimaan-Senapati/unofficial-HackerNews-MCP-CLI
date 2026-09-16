@@ -2,23 +2,21 @@
 
 Examples::
 
-    hn stories top          # front page
-    hn stories ask          # latest Ask HN
-    hn item 8863            # a single item
-    hn comments 8863        # threaded discussion
-    hn user pg              # a profile
-    hn stories top --json   # raw JSON for scripting
+    hn stories top              # front page
+    hn stories ask --limit 5    # latest Ask HN
+    hn item 8863                # a single item
+    hn comments 8863            # threaded discussion
+    hn user pg                  # a profile
+    hn stories top --format json   # raw JSON for scripting
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
 import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
-from html import unescape
 from typing import Annotated, Any
 
 import typer
@@ -30,7 +28,7 @@ from rich.table import Table
 
 from . import __version__
 from .client import HNClient
-from .models import Comment, Item, StoryCategory
+from .models import Comment, Item, OutputFormat, StoryCategory, User, strip_html
 
 app = typer.Typer(
     add_completion=False,
@@ -59,9 +57,12 @@ def main(
     """Unofficial HackerNews command-line client."""
 
 
-# -- formatting helpers ----------------------------------------------------
+# -- helpers ---------------------------------------------------------------
 
-_JSON_OPT = Annotated[bool, typer.Option("--json", help="Output raw JSON instead of a table.")]
+_FORMAT_OPT = Annotated[
+    OutputFormat,
+    typer.Option("--format", "-f", help="Output format: table, json, markdown, or text."),
+]
 
 
 def _run(operation: Callable[[HNClient], Any]) -> Any:
@@ -72,6 +73,10 @@ def _run(operation: Callable[[HNClient], Any]) -> Any:
 async def _with_client(operation: Callable[[HNClient], Any]) -> Any:
     async with HNClient() as hn:
         return await operation(hn)
+
+
+def _write(text: str) -> None:
+    sys.stdout.write(text.rstrip("\n") + "\n")
 
 
 def _relative_time(ts: int | None) -> str:
@@ -88,14 +93,6 @@ def _relative_time(ts: int | None) -> str:
     return f"{seconds // 86400}d ago"
 
 
-def _strip_html(text: str | None) -> str:
-    if not text:
-        return ""
-    text = re.sub(r"<p>", "\n\n", text)
-    text = re.sub(r"<[^>]+>", "", text)
-    return unescape(text).strip()
-
-
 def _fail(message: str, suggestion: str | None = None) -> None:
     err_console.print(f"[bold red]Error:[/] {message}")
     if suggestion:
@@ -105,13 +102,29 @@ def _fail(message: str, suggestion: str | None = None) -> None:
 
 def _emit_json(obj: Any) -> None:
     """Serialize a pydantic model (or list/dict of them) as compact JSON."""
-    sys.stdout.write(json.dumps(obj, default=_json_default) + "\n")
+    _write(json.dumps(obj, default=_json_default))
 
 
 def _json_default(o: Any) -> Any:
     if isinstance(o, BaseModel):
         return o.model_dump(exclude_none=True)
     raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
+
+
+def _plain(value: str | None) -> str:
+    return strip_html(value) or ""
+
+
+def _meta_text(item: Item) -> str:
+    parts = []
+    if item.score is not None:
+        parts.append(f"{item.score} points")
+    if item.by:
+        parts.append(f"by {item.by}")
+    if item.descendants is not None:
+        parts.append(f"{item.descendants} comments")
+    parts.append(_relative_time(item.time))
+    return " | ".join(parts)
 
 
 def _stories_table(title: str, stories: list[Item]) -> Table:
@@ -139,68 +152,75 @@ def _stories_table(title: str, stories: list[Item]) -> Table:
     return table
 
 
-# -- commands --------------------------------------------------------------
+# -- renderers -------------------------------------------------------------
 
 
-@app.command(
-    epilog="Examples:\n  hn stories top\n  hn stories ask --limit 5\n  hn stories job --json"
-)
-def stories(
-    category: Annotated[
-        StoryCategory, typer.Argument(help="Which list: top, new, best, ask, show, or job.")
-    ],
-    limit: Annotated[
-        int, typer.Option("--limit", "-n", min=1, max=500, help="Number of stories.")
-    ] = 30,
-    json_out: _JSON_OPT = False,
-) -> None:
-    """Show stories from a category: top, new, best, ask, show, or job."""
-    if limit > category.max_limit:
-        _fail(
-            f"{category.title} hold at most {category.max_limit} stories.",
-            f"hn stories {category.value} --limit {category.max_limit}",
-        )
-    stories_list = _run(lambda hn: hn.get_stories(category, limit=limit))
-    if json_out:
-        _emit_json(stories_list)
+def _render_stories(stories: list[Item], category: StoryCategory, fmt: OutputFormat) -> None:
+    if fmt is OutputFormat.json:
+        _emit_json(stories)
         return
-    if not stories_list:
-        console.print("[yellow]No stories found.[/]")
+    if not stories:
+        _write(f"No stories found in {category.title}.")
         return
-    console.print(_stories_table(category.title, stories_list))
-
-
-@app.command(epilog="Examples:\n  hn item 8863\n  hn item 8863 --json")
-def item(
-    item_id: Annotated[int, typer.Argument(help="The numeric item id.")],
-    json_out: _JSON_OPT = False,
-) -> None:
-    """Show a single item (story, comment, job, or poll)."""
-    result = _run(lambda hn: hn.get_item(item_id))
-    if result is None:
-        _fail(f"No item found with id {item_id}.", "hn stories top --json | jq '.[0].id'")
-    if json_out:
-        _emit_json(result)
+    if fmt is OutputFormat.table:
+        console.print(_stories_table(category.title, stories))
         return
+    if fmt is OutputFormat.markdown:
+        lines = [f"# {category.title}", ""]
+        for s in stories:
+            link = s.url or s.hn_url or ""
+            lines.append(f"- [{_plain(s.title) or '(untitled)'}]({link}) ({_meta_text(s)})")
+        _write("\n".join(lines))
+        return
+    lines = []
+    for i, s in enumerate(stories, start=1):
+        lines.append(f"{i}. {_plain(s.title) or '(untitled)'}")
+        link = s.url or s.hn_url or ""
+        if link:
+            lines.append(f"   {link}")
+        lines.append(f"   {_meta_text(s)}")
+    _write("\n".join(lines))
 
-    header = escape(result.title or f"{(result.type or 'item').title()} {result.id}")
-    meta = " · ".join(
+
+def _render_item(item: Item, fmt: OutputFormat) -> None:
+    if fmt is OutputFormat.json:
+        _emit_json(item)
+        return
+    if fmt is OutputFormat.table:
+        _print_item_panel(item)
+        return
+    title = _plain(item.title) or f"{(item.type or 'item').title()} {item.id}"
+    lines = [f"# {title}", "", _meta_text(item)]
+    if item.url:
+        lines.append(item.url)
+    if item.hn_url:
+        lines.append(item.hn_url)
+    body = _plain(item.text)
+    if body:
+        lines.append("")
+        lines.append(body)
+    _write("\n".join(lines))
+
+
+def _print_item_panel(item: Item) -> None:
+    header = escape(item.title or f"{(item.type or 'item').title()} {item.id}")
+    meta = " | ".join(
         part
         for part in [
-            f"[cyan]{result.score} points[/]" if result.score is not None else "",
-            f"by [green]{escape(result.by)}[/]" if result.by else "",
-            _relative_time(result.time),
-            f"{result.descendants} comments" if result.descendants is not None else "",
+            f"[cyan]{item.score} points[/]" if item.score is not None else "",
+            f"by [green]{escape(item.by)}[/]" if item.by else "",
+            _relative_time(item.time),
+            f"{item.descendants} comments" if item.descendants is not None else "",
         ]
         if part
     )
     body_parts = []
-    if result.url:
-        body_parts.append(f"[link={result.url}]{escape(result.url)}[/link]")
-    if result.text:
-        body_parts.append(escape(_strip_html(result.text)))
-    if result.hn_url:
-        body_parts.append(f"[dim]{result.hn_url}[/dim]")
+    if item.url:
+        body_parts.append(f"[link={item.url}]{escape(item.url)}[/link]")
+    if item.text:
+        body_parts.append(escape(_plain(item.text)))
+    if item.hn_url:
+        body_parts.append(f"[dim]{item.hn_url}[/dim]")
     console.print(
         Panel(
             "\n\n".join(body_parts),
@@ -212,9 +232,144 @@ def item(
     )
 
 
+def _render_comments(tree: list[Comment], fmt: OutputFormat) -> None:
+    if fmt is OutputFormat.json:
+        _emit_json(tree)
+        return
+    if not tree:
+        _write("No comments found.")
+        return
+    if fmt is OutputFormat.table:
+        for node in tree:
+            _print_comment(node, indent=0)
+        return
+    _write(_comments_markdown(tree) if fmt is OutputFormat.markdown else _comments_text(tree))
+
+
+def _comments_markdown(tree: list[Comment], indent: int = 0) -> str:
+    out: list[str] = []
+    for node in tree:
+        pad = "  " * indent
+        out.append(f"{pad}- {node.by or '[deleted]'} ({_relative_time(node.time)})")
+        for line in _plain(node.text).splitlines() or [""]:
+            if line:
+                out.append(f"{pad}  > {line}")
+        if node.replies:
+            out.append(_comments_markdown(node.replies, indent + 1))
+    return "\n".join(out)
+
+
+def _comments_text(tree: list[Comment], indent: int = 0) -> str:
+    out: list[str] = []
+    pad = "  " * indent
+    for node in tree:
+        out.append(f"{pad}{node.by or '[deleted]'} ({_relative_time(node.time)})")
+        for line in _plain(node.text).splitlines():
+            out.append(f"{pad}{line}")
+        if node.replies:
+            out.append(_comments_text(node.replies, indent + 1))
+    return "\n".join(out)
+
+
+def _print_comment(node: Comment, indent: int) -> None:
+    pad = "  " * indent
+    console.print(
+        f"{pad}[green]{escape(node.by or '[deleted]')}[/] [dim]| {_relative_time(node.time)}[/]"
+    )
+    text = _plain(node.text)
+    if text:
+        for line in text.splitlines():
+            console.print(f"{pad}{escape(line)}")
+    console.print()
+    for reply in node.replies:
+        _print_comment(reply, indent + 1)
+
+
+def _render_user(user: User, fmt: OutputFormat) -> None:
+    if fmt is OutputFormat.json:
+        _emit_json(user)
+        return
+    created = (
+        datetime.fromtimestamp(user.created, tz=timezone.utc).strftime("%Y-%m-%d")
+        if user.created
+        else "-"
+    )
+    if fmt is OutputFormat.table:
+        lines = [
+            f"[bold]karma[/]: {user.karma if user.karma is not None else '-'}",
+            f"[bold]created[/]: {created}",
+            f"[bold]submissions[/]: {len(user.submitted) if user.submitted else 0}",
+        ]
+        if user.about:
+            lines.append("")
+            lines.append(escape(_plain(user.about)))
+        if user.hn_url:
+            lines.append(f"\n[dim]{user.hn_url}[/dim]")
+        console.print(Panel("\n".join(lines), title=escape(user.id), title_align="left"))
+        return
+    out = [
+        f"# {user.id}",
+        "",
+        f"karma: {user.karma if user.karma is not None else '-'}",
+        f"created: {created}",
+        f"submissions: {len(user.submitted) if user.submitted else 0}",
+    ]
+    if user.hn_url:
+        out.append(user.hn_url)
+    if user.about:
+        out.extend(["", _plain(user.about)])
+    _write("\n".join(out))
+
+
+# -- commands --------------------------------------------------------------
+
+
 @app.command(
     epilog=(
-        "Examples:\n  hn comments 8863\n  hn comments 8863 --depth 2\n  hn comments 8863 --json"
+        "Examples:\n"
+        "  hn stories top\n"
+        "  hn stories ask --limit 5\n"
+        "  hn stories job --offset 20 --format json"
+    )
+)
+def stories(
+    category: Annotated[
+        StoryCategory, typer.Argument(help="Which list: top, new, best, ask, show, or job.")
+    ],
+    limit: Annotated[
+        int, typer.Option("--limit", "-n", min=1, max=500, help="Number of stories.")
+    ] = 30,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="Skip this many stories.")] = 0,
+    fmt: _FORMAT_OPT = OutputFormat.table,
+) -> None:
+    """Show stories from a category: top, new, best, ask, show, or job."""
+    if offset + limit > category.max_limit:
+        _fail(
+            f"{category.title} hold at most {category.max_limit} stories.",
+            f"hn stories {category.value} --limit {category.max_limit}",
+        )
+    stories_list = _run(lambda hn: hn.get_stories(category, limit=limit, offset=offset))
+    _render_stories(stories_list, category, fmt)
+
+
+@app.command(epilog="Examples:\n  hn item 8863\n  hn item 8863 --format json")
+def item(
+    item_id: Annotated[int, typer.Argument(help="The numeric item id.")],
+    fmt: _FORMAT_OPT = OutputFormat.table,
+) -> None:
+    """Show a single item (story, comment, job, or poll)."""
+    result = _run(lambda hn: hn.get_item(item_id))
+    if result is None:
+        _fail(f"No item found with id {item_id}.", "hn stories top --format json")
+    _render_item(result, fmt)
+
+
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  hn comments 8863\n"
+        "  hn comments 8863 --depth 2\n"
+        "  hn comments 8863 --format markdown"
     )
 )
 def comments(
@@ -224,91 +379,57 @@ def comments(
     ] = 1,
     limit: Annotated[
         int, typer.Option("--limit", "-n", min=1, max=100, help="Max comments per level.")
-    ] = 20,
-    json_out: _JSON_OPT = False,
+    ] = 30,
+    offset: Annotated[
+        int, typer.Option("--offset", min=0, help="Skip this many top-level comments.")
+    ] = 0,
+    fmt: _FORMAT_OPT = OutputFormat.table,
 ) -> None:
     """Show the threaded comment tree for an item."""
-    tree = _run(lambda hn: hn.get_comments(item_id, max_depth=depth, max_per_level=limit))
-    if json_out:
-        _emit_json(tree)
-        return
-    if not tree:
-        console.print("[yellow]No comments found.[/]")
-        return
-    for node in tree:
-        _print_comment(node, indent=0)
+    tree = _run(
+        lambda hn: hn.get_comments(item_id, max_depth=depth, max_per_level=limit, offset=offset)
+    )
+    _render_comments(tree, fmt)
 
 
-def _print_comment(node: Comment, indent: int) -> None:
-    pad = "  " * indent
-    author = escape(node.by or "[deleted]")
-    age = _relative_time(node.time)
-    text = _strip_html(node.text)
-    console.print(f"{pad}[green]{author}[/] [dim]· {age}[/]")
-    if text:
-        for line in text.splitlines():
-            console.print(f"{pad}{escape(line)}")
-    console.print()
-    for reply in node.replies:
-        _print_comment(reply, indent + 1)
-
-
-@app.command(epilog="Examples:\n  hn user pg\n  hn user pg --json")
+@app.command(epilog="Examples:\n  hn user pg\n  hn user pg --format json")
 def user(
     username: Annotated[str, typer.Argument(help="The case-sensitive username.")],
-    json_out: _JSON_OPT = False,
+    fmt: _FORMAT_OPT = OutputFormat.table,
 ) -> None:
     """Show a user's public profile."""
     result = _run(lambda hn: hn.get_user(username))
     if result is None:
         _fail(f"No user found with username '{username}'.", "hn user pg")
-    if json_out:
-        _emit_json(result)
-        return
-
-    lines = [
-        f"[bold]karma[/]: {result.karma if result.karma is not None else '-'}",
-        "[bold]created[/]: "
-        + (
-            datetime.fromtimestamp(result.created, tz=timezone.utc).strftime("%Y-%m-%d")
-            if result.created
-            else "-"
-        ),
-        f"[bold]submissions[/]: {len(result.submitted) if result.submitted else 0}",
-    ]
-    if result.about:
-        lines.append("")
-        lines.append(escape(_strip_html(result.about)))
-    if result.hn_url:
-        lines.append(f"\n[dim]{result.hn_url}[/dim]")
-    console.print(Panel("\n".join(lines), title=escape(result.id), title_align="left"))
+    _render_user(result, fmt)
 
 
-@app.command(epilog="Examples:\n  hn max-item")
-def max_item(json_out: _JSON_OPT = False) -> None:
+@app.command(epilog="Examples:\n  hn max-item\n  hn max-item --format json")
+def max_item(fmt: _FORMAT_OPT = OutputFormat.text) -> None:
     """Show the id of the most recently created item."""
     result = _run(lambda hn: hn.get_max_item_id())
-    if json_out:
+    if fmt is OutputFormat.json:
         _emit_json({"max_item_id": result})
         return
-    console.print(f"[bold cyan]{result}[/]")
+    _write(str(result))
 
 
-@app.command(epilog="Examples:\n  hn updates")
-def updates(json_out: _JSON_OPT = False) -> None:
+@app.command(epilog="Examples:\n  hn updates\n  hn updates --format json")
+def updates(fmt: _FORMAT_OPT = OutputFormat.text) -> None:
     """Show items and profiles that changed most recently."""
     result = _run(lambda hn: hn.get_updates())
-    if json_out:
+    if fmt is OutputFormat.json:
         _emit_json(result)
         return
-    console.print(
-        f"[bold]Changed items[/] ({len(result.items)}): "
-        f"{', '.join(str(i) for i in result.items[:20])}"
+    _write(
+        f"Changed items ({len(result.items)}): "
+        + ", ".join(str(i) for i in result.items[:20])
         + (" ..." if len(result.items) > 20 else "")
     )
-    console.print(
-        f"[bold]Changed profiles[/] ({len(result.profiles)}): "
-        f"{', '.join(result.profiles[:20])}" + (" ..." if len(result.profiles) > 20 else "")
+    _write(
+        f"Changed profiles ({len(result.profiles)}): "
+        + ", ".join(result.profiles[:20])
+        + (" ..." if len(result.profiles) > 20 else "")
     )
 
 

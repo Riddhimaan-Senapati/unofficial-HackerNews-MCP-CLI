@@ -8,7 +8,9 @@ unknown additions never break parsing.
 
 from __future__ import annotations
 
+import re
 from enum import Enum
+from html import unescape
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
@@ -17,6 +19,31 @@ ItemType = Literal["job", "story", "comment", "poll", "pollopt"]
 
 HN_ITEM_URL = "https://news.ycombinator.com/item?id={id}"
 HN_USER_URL = "https://news.ycombinator.com/user?id={id}"
+
+_TAG_RE = re.compile(r"<[^>]+>")
+_PARAGRAPH_RE = re.compile(r"<p>")
+
+
+class OutputFormat(str, Enum):
+    """How the CLI renders a result. Values are the user-facing `--format` tokens."""
+
+    table = "table"
+    json = "json"
+    markdown = "markdown"
+    text = "text"
+
+
+def strip_html(value: str | None) -> str | None:
+    """Strip HTML tags from a HackerNews text field.
+
+    Turns ``<p>`` into blank lines and removes every other tag, then unescapes
+    entities. ``None`` passes through so optional fields stay absent.
+    """
+    if value is None:
+        return None
+    text = _PARAGRAPH_RE.sub("\n\n", value)
+    text = _TAG_RE.sub("", text)
+    return unescape(text).strip()
 
 
 class StoryCategory(str, Enum):
@@ -119,6 +146,12 @@ class Item(BaseModel):
     def hn_url(self) -> str | None:
         return item_url(self.id)
 
+    def stripped(self) -> Item:
+        """A copy with HTML removed from ``text`` and ``title``."""
+        return self.model_copy(
+            update={"text": strip_html(self.text), "title": strip_html(self.title)}
+        )
+
 
 class User(BaseModel):
     """A HackerNews user profile. Only users with public activity are available."""
@@ -141,6 +174,10 @@ class User(BaseModel):
     @property
     def hn_url(self) -> str | None:
         return user_url(self.id)
+
+    def stripped(self) -> User:
+        """A copy with HTML removed from ``about``."""
+        return self.model_copy(update={"about": strip_html(self.about)})
 
 
 class Comment(BaseModel):
@@ -169,6 +206,15 @@ class Comment(BaseModel):
     @property
     def hn_url(self) -> str | None:
         return item_url(self.id)
+
+    def stripped(self) -> Comment:
+        """A copy with HTML removed from this comment and every reply."""
+        return self.model_copy(
+            update={
+                "text": strip_html(self.text),
+                "replies": [reply.stripped() for reply in self.replies],
+            }
+        )
 
 
 class Updates(BaseModel):

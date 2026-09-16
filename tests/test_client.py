@@ -134,3 +134,60 @@ async def test_http_error_wrapped_as_hnerror():
     async with HNClient() as hn:
         with pytest.raises(HNError):
             await hn.get_item(9)
+
+
+@respx.mock
+async def test_get_stories_offset():
+    respx.get(f"{BASE_URL}/topstories.json").mock(
+        return_value=httpx.Response(200, json=[1, 2, 3, 4])
+    )
+    for i in (3, 4):
+        respx.get(f"{BASE_URL}/item/{i}.json").mock(
+            return_value=httpx.Response(200, json={"id": i, "type": "story"})
+        )
+    async with HNClient() as hn:
+        stories = await hn.get_stories(StoryCategory.top, limit=2, offset=2)
+    assert [s.id for s in stories] == [3, 4]
+
+
+@respx.mock
+async def test_get_comments_offset_skips_top_level():
+    root = {"id": 1, "type": "story", "kids": [2, 3]}
+    respx.get(f"{BASE_URL}/item/1.json").mock(return_value=httpx.Response(200, json=root))
+    respx.get(f"{BASE_URL}/item/3.json").mock(
+        return_value=httpx.Response(200, json={"id": 3, "type": "comment", "by": "b"})
+    )
+    async with HNClient() as hn:
+        tree = await hn.get_comments(1, max_depth=0, offset=1)
+    assert [c.id for c in tree] == [3]
+
+
+@respx.mock
+async def test_get_item_is_cached():
+    route = respx.get(f"{BASE_URL}/item/8863.json").mock(
+        return_value=httpx.Response(200, json=STORY_ITEM)
+    )
+    async with HNClient() as hn:
+        await hn.get_item(8863)
+        await hn.get_item(8863)
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_cache_disabled_with_zero_ttl():
+    route = respx.get(f"{BASE_URL}/item/8863.json").mock(
+        return_value=httpx.Response(200, json=STORY_ITEM)
+    )
+    async with HNClient(cache_ttl=0) as hn:
+        await hn.get_item(8863)
+        await hn.get_item(8863)
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_max_item_is_not_cached():
+    route = respx.get(f"{BASE_URL}/maxitem.json").mock(return_value=httpx.Response(200, json=1))
+    async with HNClient() as hn:
+        await hn.get_max_item_id()
+        await hn.get_max_item_id()
+    assert route.call_count == 2

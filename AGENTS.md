@@ -10,18 +10,22 @@ backs two entry points:
 
 - `hn`, a Typer CLI (`src/hn/cli.py`) for the terminal.
 - `hn-mcp`, a FastMCP server (`src/hn/server.py`) that exposes the same
-  operations as MCP tools.
+  operations as MCP tools, read-only resources, and prompts.
 
 The layers, in order:
 
 - `src/hn/client.py` owns every network call. Keep the CLI and the server thin
-  over it, so the two interfaces never drift. It handles the bounded concurrency
-  and the API's `null` sentinel for missing resources.
+  over it, so the two interfaces never drift. It handles the bounded concurrency,
+  the API's `null` sentinel for missing resources, and a short in-process cache
+  (about 60 seconds) for item, user, and story responses. `max_item` and
+  `updates` are never cached.
 - `src/hn/models.py` holds the Pydantic models. `StoryCategory` is the single
   source of truth for the six story lists (its endpoint stem, display title,
   and story-list cap). Add a category or a model field here, not in each
   interface.
-- `src/hn/cli.py` and `src/hn/server.py` do formatting and wire-up only.
+- `src/hn/cli.py` does formatting and wire-up only, and takes `--format` on
+  every command. `src/hn/server.py` does the same over MCP and also exposes
+  `hn://` resources and the `daily_digest` and `thread_summary` prompts.
 - `skills/` holds the agent-facing skills and is the source of truth:
   `hackernews` for using the CLI and MCP server, and `install-hackernews` for
   installing them. The copies under `.claude/skills/` and `.agents/skills/` are
@@ -29,9 +33,9 @@ The layers, in order:
   `skills-lock.json` records that install, and `skills.sh.json` groups the
   skills on the skills.sh repo page.
 
-The tools and CLI are read-only by design. The API has no authentication and no
-rate limit. Timestamps are Unix epoch seconds. The `title`, `text`, and `about`
-fields contain HTML.
+The tools, resources, and CLI are read-only by design. The API has no
+authentication and no rate limit. Timestamps are Unix epoch seconds. The
+`title`, `text`, and `about` fields contain HTML.
 
 ## Commands
 

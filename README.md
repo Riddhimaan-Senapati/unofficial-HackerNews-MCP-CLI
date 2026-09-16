@@ -66,6 +66,7 @@ uv pip install -e .
 ```bash
 hn stories top             # front-page (top) stories
 hn stories top --limit 10  # -n 10
+hn stories top --offset 30 --limit 10  # skip the first 30 stories
 hn stories new             # newest stories
 hn stories best            # best recent stories
 hn stories ask             # latest Ask HN
@@ -73,7 +74,7 @@ hn stories show            # latest Show HN
 hn stories job             # latest job postings
 
 hn item 8863               # a single story, comment, job, or poll
-hn comments 8863           # threaded comment tree (--depth, --limit)
+hn comments 8863           # threaded comment tree (--depth, --limit, --offset)
 hn user pg                 # a user's profile (case-sensitive name)
 
 hn max-item                # id of the most recently created item
@@ -82,11 +83,15 @@ hn updates                 # recently changed items and profiles
 hn --version               # print the installed version
 ```
 
-Add `--json` to any command to get raw JSON instead of a table, for scripting:
+Every command takes `--format` (`-f`): `table` (the default), `json`,
+`markdown`, or `text`. Use `json` for scripting; `markdown` and `text` strip
+HTML. For the story lists, `--offset` plus `--limit` must stay within the
+category's cap, 500 stories for top, new, and best, or 200 for ask, show, and
+job.
 
 ```bash
-hn stories top -n 5 --json | jq -r '.[] | "\(.title) (\(.url // .hn_url))"'
-hn user pg --json | jq .karma
+hn stories top -n 5 --format json | jq -r '.[] | "\(.title) (\(.url // .hn_url))"'
+hn user pg --format json | jq .karma
 ```
 
 Run `hn --help` for the full command list, or `hn <command> --help` for that
@@ -120,12 +125,27 @@ Register it with an MCP client such as Claude Desktop or Claude Code:
 
 | Tool | Description |
 |------|-------------|
-| `get_stories(category, limit)` | A list of stories; `category` is one of `top`, `new`, `best`, `ask`, `show`, or `job` |
-| `get_item(item_id)` | A single story, comment, job, or poll |
-| `get_comments(item_id, max_depth, max_per_level)` | Threaded comment tree |
-| `get_user(username)` | A user's public profile |
+| `get_stories(category, limit, offset, strip_html)` | A list of stories; `category` is one of `top`, `new`, `best`, `ask`, `show`, or `job` |
+| `get_item(item_id, strip_html)` | A single story, comment, job, or poll |
+| `get_items(item_ids, strip_html)` | A batch of items by id, in order, with missing ids dropped |
+| `get_comments(item_id, max_depth, max_per_level, offset, strip_html)` | Threaded comment tree |
+| `get_user(username, strip_html)` | A user's public profile |
 | `get_max_item_id()` | id of the most recently created item |
 | `get_updates()` | Items and profiles that changed most recently |
+
+Every tool that returns items, comments, or users takes `strip_html` to return
+plain text instead of HTML.
+
+### Resources
+
+The server also exposes read-only JSON at stable URIs: `hn://stories/{category}`,
+`hn://item/{item_id}`, and `hn://user/{username}`.
+
+### Prompts
+
+- `daily_digest(category, limit)` asks the agent to summarize the day's stories.
+- `thread_summary(item_id, max_depth)` asks the agent to summarize a comment
+  thread.
 
 ## Skill
 
@@ -165,6 +185,10 @@ tests/        # pytest + respx (mocked API)
 `StoryCategory` in `models.py` is the single source of truth for the six story
 lists: it holds a category's endpoint stem, display title, and cap. Add a
 category or a model field there, not in each interface.
+
+The client keeps a short in-process cache, about 60 seconds, for item, user, and
+story responses. It mainly helps the long-lived MCP server; the CLI exits
+between commands. `max_item` and `updates` are never cached.
 
 Changing behavior also means updating the docs in the same change: README,
 CONTRIBUTING, RELEASING, the agent skill, and AGENTS.md. Only the maintainer

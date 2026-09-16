@@ -6,8 +6,8 @@ description: >-
   content: the front page and top stories, the new, best, Ask HN, Show HN, and
   job posts, a specific story or comment by id, a threaded comment discussion, a
   user's profile and karma, the latest item id, or recently changed items. Also
-  use it for scripting over HackerNews data (the `--json` flag emits raw JSON
-  for piping into `jq`). Triggers include "what's on Hacker News", "top HN
+  use it for scripting over HackerNews data (the `--format json` flag emits raw
+  JSON for piping into `jq`). Triggers include "what's on Hacker News", "top HN
   stories", "show me Ask HN", "look up HN user pg", and "get the comments on
   this HN post".
 license: MIT
@@ -42,14 +42,16 @@ Then run either `uv run hn ...` (no install) or install the console scripts with
 
 ## CLI usage
 
-Every command takes `--json` to emit raw JSON instead of a table. Use it when
-you need to parse the output.
+Every command takes `--format` (`-f`): `table` (the default), `json`,
+`markdown`, or `text`. Use `json` when you need to parse the output; `markdown`
+and `text` strip HTML.
 
 ### Story lists
 
 ```bash
 hn stories top                 # front-page (top) stories, 30 by default
 hn stories top --limit 10      # or -n 10
+hn stories top --offset 30 --limit 10   # skip the first 30
 hn stories new                 # newest stories
 hn stories best                # best recent stories
 hn stories ask                 # latest Ask HN posts
@@ -58,8 +60,8 @@ hn stories job                 # latest job postings
 ```
 
 The top, new, and best lists draw from up to 500 stories. The ask, show, and job
-lists draw from up to 200. A `--limit` over the category's cap exits non-zero
-with a suggestion.
+lists draw from up to 200. `--offset` plus `--limit` must stay within the
+category's cap, or the CLI exits non-zero with a suggestion.
 
 ### A single item
 
@@ -73,6 +75,7 @@ hn item 8863           # story, comment, job, or poll by id
 hn comments 8863               # top-level comments + one level of replies
 hn comments 8863 --depth 2     # nest replies 2 levels deep (-d)
 hn comments 8863 --limit 50    # up to 50 comments per level (-n)
+hn comments 8863 --offset 10   # skip the first 10 top-level comments
 ```
 
 `--depth 0` shows only top-level comments (no replies expanded). Depth is
@@ -98,13 +101,13 @@ hn updates             # items and profiles that changed most recently
 
 ```bash
 # Titles + links of the top 5 stories
-hn stories top -n 5 --json | jq -r '.[] | "\(.title) | \(.url // .hn_url)"'
+hn stories top -n 5 --format json | jq -r '.[] | "\(.title) | \(.url // .hn_url)"'
 
 # pg's karma
-hn user pg --json | jq .karma
+hn user pg --format json | jq .karma
 
 # Score of a specific story
-hn item 8863 --json | jq .score
+hn item 8863 --format json | jq .score
 ```
 
 ## MCP server usage
@@ -136,23 +139,43 @@ example, in a Claude Desktop or Claude Code MCP config:
 
 | Tool | Purpose |
 |------|---------|
-| `get_stories(category, limit)` | Story list; category is one of `top`, `new`, `best`, `ask`, `show`, or `job` |
-| `get_item(item_id)` | One story, comment, job, or poll (null if missing) |
-| `get_comments(item_id, max_depth, max_per_level)` | Threaded comment tree |
-| `get_user(username)` | Public profile (null if no public activity) |
+| `get_stories(category, limit, offset, strip_html)` | Story list; category is one of `top`, `new`, `best`, `ask`, `show`, or `job` |
+| `get_item(item_id, strip_html)` | One story, comment, job, or poll (null if missing) |
+| `get_items(item_ids, strip_html)` | A batch of items by id, in order, with missing ids dropped |
+| `get_comments(item_id, max_depth, max_per_level, offset, strip_html)` | Threaded comment tree |
+| `get_user(username, strip_html)` | Public profile (null if no public activity) |
 | `get_max_item_id()` | id of the newest item |
 | `get_updates()` | Recently changed items and profiles |
 
 Every item and story result includes an `hn_url` pointing at the canonical
-`news.ycombinator.com` discussion page.
+`news.ycombinator.com` discussion page. Item, comment, and user tools take
+`strip_html` to return plain text instead of HTML.
+
+### Resources
+
+Read-only JSON at stable URIs:
+
+- `hn://stories/{category}`
+- `hn://item/{item_id}`
+- `hn://user/{username}`
+
+### Prompts
+
+- `daily_digest(category, limit)` asks the agent to summarize the day's stories.
+- `thread_summary(item_id, max_depth)` asks the agent to summarize a comment
+  thread.
 
 ## Notes and gotchas
 
 - Missing data returns `null`, not an error. Unknown item ids and users without
   public activity come back as `null`; the CLI exits non-zero with a message.
 - HTML lives in the text fields. The `text`, `title`, and `about` fields may
-  contain HTML entities and tags. The CLI strips them for display; the MCP
-  server and `--json` output preserve them raw.
+  contain HTML entities and tags. The CLI strips them for display, and
+  `--format markdown` and `--format text` strip them too; the MCP tools take
+  `strip_html`, while `--format json` and the resources preserve them raw.
+- The client keeps a short in-process cache, about 60 seconds, for item, user,
+  and story responses. It mainly helps the long-lived MCP server. `max_item` and
+  `updates` are never cached.
 - `get_stories` sends one request per story, so a large `--limit` means many
   requests. The requests run concurrently, so keep the limit modest.
 - The official API has no full-text search. To find a story, you need its id,

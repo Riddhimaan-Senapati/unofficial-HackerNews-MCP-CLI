@@ -25,11 +25,64 @@ async def test_all_tools_registered():
     assert names == {
         "get_stories",
         "get_item",
+        "get_items",
         "get_comments",
         "get_user",
         "get_max_item_id",
         "get_updates",
     }
+
+
+async def test_resources_and_prompts_registered():
+    async with Client(mcp) as client:
+        prompts = {p.name for p in await client.list_prompts()}
+        templates = {t.uriTemplate for t in await client.list_resource_templates()}
+    assert {"daily_digest", "thread_summary"} <= prompts
+    assert any(t.startswith("hn://stories/") for t in templates)
+    assert any(t.startswith("hn://item/") for t in templates)
+    assert any(t.startswith("hn://user/") for t in templates)
+
+
+async def test_daily_digest_prompt_renders_with_category():
+    async with Client(mcp) as client:
+        res = await client.get_prompt("daily_digest", {"category": "ask", "limit": 3})
+    text = res.messages[0].content.text
+    assert "ask" in text
+    assert "3" in text
+
+
+@respx.mock
+async def test_get_items_batch_tool():
+    respx.get(f"{BASE_URL}/item/1.json").mock(
+        return_value=httpx.Response(200, json={"id": 1, "type": "story", "title": "A"})
+    )
+    respx.get(f"{BASE_URL}/item/2.json").mock(
+        return_value=httpx.Response(200, json={"id": 2, "type": "story", "title": "B"})
+    )
+    async with Client(mcp) as client:
+        res = await client.call_tool("get_items", {"item_ids": [1, 2]})
+    assert [i.id for i in res.data] == [1, 2]
+
+
+@respx.mock
+async def test_get_item_tool_strip_html():
+    respx.get(f"{BASE_URL}/item/1.json").mock(
+        return_value=httpx.Response(
+            200, json={"id": 1, "type": "story", "title": "<b>Hi</b>", "text": "<p>yo</p>"}
+        )
+    )
+    async with Client(mcp) as client:
+        res = await client.call_tool("get_item", {"item_id": 1, "strip_html": True})
+    assert res.data.title == "Hi"
+    assert res.data.text == "yo"
+
+
+@respx.mock
+async def test_item_resource_reads_json():
+    respx.get(f"{BASE_URL}/item/8863.json").mock(return_value=httpx.Response(200, json=STORY))
+    async with Client(mcp) as client:
+        contents = await client.read_resource("hn://item/8863")
+    assert "My YC app: Dropbox" in contents[0].text
 
 
 @respx.mock

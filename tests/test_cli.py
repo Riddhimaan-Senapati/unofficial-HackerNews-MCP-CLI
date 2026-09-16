@@ -1,4 +1,4 @@
-"""Tests for the Typer CLI, exercising the non-interactive path and `--json`."""
+"""Tests for the Typer CLI, exercising the non-interactive path and `--format`."""
 
 from __future__ import annotations
 
@@ -50,10 +50,49 @@ def test_stories_json_is_serializable():
             json={"id": 8863, "type": "story", "title": "Dropbox", "score": 104},
         )
     )
-    result = runner.invoke(app, ["stories", "top", "--limit", "1", "--json"])
+    result = runner.invoke(app, ["stories", "top", "--limit", "1", "--format", "json"])
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
     assert payload[0]["hn_url"] == "https://news.ycombinator.com/item?id=8863"
+
+
+@respx.mock
+def test_stories_markdown_format():
+    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[8863]))
+    respx.get(f"{BASE_URL}/item/8863.json").mock(
+        return_value=httpx.Response(
+            200, json={"id": 8863, "type": "story", "title": "Dropbox", "score": 104}
+        )
+    )
+    result = runner.invoke(app, ["stories", "top", "--limit", "1", "--format", "markdown"])
+    assert result.exit_code == 0
+    assert result.stdout.startswith("# Top Stories")
+    assert "[Dropbox](" in result.stdout
+
+
+@respx.mock
+def test_stories_text_format_strips_html():
+    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[8863]))
+    respx.get(f"{BASE_URL}/item/8863.json").mock(
+        return_value=httpx.Response(
+            200, json={"id": 8863, "type": "story", "title": "<b>Dropbox</b>", "score": 104}
+        )
+    )
+    result = runner.invoke(app, ["stories", "top", "--limit", "1", "--format", "text"])
+    assert result.exit_code == 0
+    assert "1. Dropbox" in result.stdout
+    assert "<b>" not in result.stdout
+
+
+def test_format_rejects_unknown_value():
+    result = runner.invoke(app, ["stories", "top", "--format", "yaml"])
+    assert result.exit_code != 0
+
+
+def test_stories_offset_beyond_cap_fails():
+    result = runner.invoke(app, ["stories", "ask", "--offset", "200", "--limit", "30"])
+    assert result.exit_code == 1
+    assert "200" in result.output
 
 
 def test_stories_limit_capped_per_category():
