@@ -8,9 +8,6 @@ unknown additions never break parsing.
 
 from __future__ import annotations
 
-import re
-from enum import StrEnum
-from html import unescape
 from typing import Any, Literal
 
 from pydantic import (
@@ -20,82 +17,28 @@ from pydantic import (
     computed_field,
 )
 
+from .enums import OutputFormat, StoryCategory, strip_html
+
+__all__ = [
+    "Comment",
+    "Item",
+    "OutputFormat",
+    "StoryCategory",
+    "Updates",
+    "User",
+    "item_url",
+    "strip_html",
+    "user_url",
+]
+
 ItemType = Literal["job", "story", "comment", "poll", "pollopt"]
 
 HN_ITEM_URL = "https://news.ycombinator.com/item?id={id}"
 HN_USER_URL = "https://news.ycombinator.com/user?id={id}"
 
-_TAG_RE = re.compile(r"<[^>]+>")
-_PARAGRAPH_RE = re.compile(r"<p>")
-
 
 def _is_none(value: Any) -> bool:
     return value is None
-
-
-class OutputFormat(StrEnum):
-    """How the CLI renders a result. Values are the user-facing `--format` tokens."""
-
-    table = "table"
-    json = "json"
-    markdown = "markdown"
-    text = "text"
-
-
-def strip_html(value: str | None) -> str | None:
-    if value is None:
-        return None
-    text = _PARAGRAPH_RE.sub("\n\n", value)
-    text = _TAG_RE.sub("", text)
-    return unescape(text).strip()
-
-
-class StoryCategory(StrEnum):
-    """The six story-list categories, named as the CLI and MCP expose them.
-
-    Each member's value is its user-facing token (``"top"``, ``"new"``, ...),
-    which is also what both Typer and FastMCP present to callers. The API
-    endpoint stem and the documented story-list cap are derived so client,
-    server, and CLI can never drift apart.
-    """
-
-    top = "top"
-    new = "new"
-    best = "best"
-    ask = "ask"
-    show = "show"
-    job = "job"
-
-    @property
-    def endpoint(self) -> str:
-        return _ENDPOINTS[self]
-
-    @property
-    def title(self) -> str:
-        return _CATEGORY_TITLES[self]
-
-    @property
-    def max_limit(self) -> int:
-        return 200 if self in {StoryCategory.ask, StoryCategory.show, StoryCategory.job} else 500
-
-
-_ENDPOINTS = {
-    StoryCategory.top: "topstories",
-    StoryCategory.new: "newstories",
-    StoryCategory.best: "beststories",
-    StoryCategory.ask: "askstories",
-    StoryCategory.show: "showstories",
-    StoryCategory.job: "jobstories",
-}
-
-_CATEGORY_TITLES = {
-    StoryCategory.top: "Top Stories",
-    StoryCategory.new: "New Stories",
-    StoryCategory.best: "Best Stories",
-    StoryCategory.ask: "Ask HN",
-    StoryCategory.show: "Show HN",
-    StoryCategory.job: "Jobs",
-}
 
 
 def item_url(item_id: int | None) -> str | None:

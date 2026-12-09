@@ -1,16 +1,15 @@
 [project]
 name = "hackernews-mcp-cli"
 version = "0.3.0"
-description = "Unofficial HackerNews MCP server and CLI, built with FastMCP and Typer"
+description = "Unofficial HackerNews MCP server and CLI, built with FastMCP"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Riddhimaan Senapati" }]
-keywords = ["hackernews", "mcp", "fastmcp", "cli", "typer"]
+keywords = ["hackernews", "mcp", "fastmcp", "cli"]
 dependencies = [
     "fastmcp>=4.2.8",
     "httpx>=0.29.0",
-    "typer>=0.29.3",
     "rich>=15.0.0",
     "pydantic>=2.14.4",
 ]

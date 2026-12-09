@@ -1,7 +1,7 @@
 <h1 align="center">unofficial-HackerNews-MCP-CLI</h1>
 
 <p align="center">
-  An unofficial HackerNews MCP server and CLI. Reads the top, new, best, Ask, Show, and job story lists, individual items, threaded comments, and user profiles through one shared async client. Built with FastMCP and Typer.
+  An unofficial HackerNews MCP server and CLI. Reads the top, new, best, Ask, Show, and job story lists, individual items, threaded comments, and user profiles through one shared async client. Built with FastMCP, with a standard-library argparse CLI.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 This project wraps the official [HackerNews API](https://github.com/HackerNews/API)
 behind one shared async client and exposes it two ways:
 
-- `hn`, a Typer CLI that renders Rich tables in the terminal.
+- `hn`, an argparse CLI that renders Rich tables in the terminal.
 - `hn-mcp`, a FastMCP server that exposes the same operations as MCP tools for
   Claude and other MCP clients.
 
@@ -126,6 +126,7 @@ Network errors print one line, not a traceback.
 | 3 | Not found: no item or user with that id or name |
 | 4 | Network error or timeout; safe to retry |
 | 130 | Interrupted with Ctrl-C |
+| 141 | The reader closed the output pipe early, as `head` does; no traceback |
 
 Run `hn --help` for the full command list, or `hn <command> --help` for that
 command's options and examples.
@@ -207,9 +208,10 @@ skills.sh repo page.
 ```
 src/hn/
   client.py   # shared async HackerNews API client (httpx)
-  models.py   # Pydantic models + StoryCategory (endpoint, title, cap)
+  models.py   # Pydantic models for items, users, comments, and updates
+  enums.py    # StoryCategory (endpoint, title, cap), OutputFormat, strip_html
   server.py   # FastMCP server (hn-mcp)
-  cli.py      # Typer CLI (hn)
+  cli.py      # argparse CLI (hn)
 skills/hackernews/SKILL.md
 skills/install-hackernews/SKILL.md
 tests/        # pytest + respx (mocked API)
@@ -219,9 +221,11 @@ tests/        # pytest + respx (mocked API)
 
 `client.py` owns every network call and bounds concurrency. `server.py` and
 `cli.py` stay thin over it, so the CLI and the MCP tools behave identically.
-`StoryCategory` in `models.py` is the single source of truth for the six story
+`StoryCategory` in `enums.py` is the single source of truth for the six story
 lists: it holds a category's endpoint stem, display title, and cap. Add a
-category or a model field there, not in each interface.
+category there and a model field in `models.py`, not in each interface. The
+CLI imports httpx, Pydantic, and Rich only when a command needs them, so
+`hn --version` and `hn --help` start quickly.
 
 The client keeps a short in-process cache, about 60 seconds and at most 4,096
 entries, for item, user, and story responses. Concurrent requests for the same

@@ -1,17 +1,59 @@
-"""Tests for the Typer CLI, exercising the non-interactive path and output formats."""
+"""Tests for the argparse CLI, exercising the non-interactive path and output formats."""
 
 from __future__ import annotations
 
+import io
 import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
+from unittest import mock
 
 import httpx
 import pytest
 import respx
-from typer.testing import CliRunner
 
 from hn import __version__
 from hn.cli import app
 from hn.client import BASE_URL
+
+
+@dataclass
+class Result:
+    exit_code: int
+    stdout: str
+    stderr: str
+
+    @property
+    def output(self) -> str:
+        return self.stdout + self.stderr
+
+
+class CliRunner:
+    def invoke(
+        self,
+        entry: Callable[[Sequence[str]], int],
+        args: Sequence[str],
+        *,
+        env: dict[str, str] | None = None,
+        input: str = "",
+    ) -> Result:
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env or {}),
+            mock.patch("sys.stdin", io.StringIO(input)),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            try:
+                code = entry(list(args))
+            except SystemExit as e:
+                code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        return Result(code, out.getvalue(), err.getvalue())
+
 
 runner = CliRunner()
 
@@ -261,3 +303,47 @@ def test_items_rejects_non_integer_ids():
 def test_items_rejects_oversized_batch():
     result = runner.invoke(app, ["items", *map(str, range(101))])
     assert result.exit_code == 2
+
+
+def test_cli_import_skips_heavy_dependencies():
+    code = "import sys, hn.cli; print(sorted({'httpx', 'pydantic', 'rich'} & set(sys.modules)))"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
+def test_no_arguments_prints_help_and_exits_2():
+    result = runner.invoke(app, [])
+    assert result.exit_code == 2
+    assert "COMMAND" in result.stderr
+
+
+def test_invalid_timeout_env_is_a_usage_error():
+    result = runner.invoke(app, ["max-item"], env={"HN_TIMEOUT": "soon"})
+    assert result.exit_code == 2
+    assert "HN_TIMEOUT" in result.stderr
+
+
+def test_out_of_range_option_is_a_usage_error():
+    result = runner.invoke(app, ["comments", "1", "--depth", "9"])
+    assert result.exit_code == 2
+    assert "between 0 and 5" in result.stderr
+
+
+@respx.mock
+def test_closed_output_pipe_exits_quietly():
+    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[1]))
+    respx.get(f"{BASE_URL}/item/1.json").mock(
+        return_value=httpx.Response(200, json={"id": 1, "type": "story", "title": "t"})
+    )
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    saved = os.dup(1)
+    os.dup2(write_fd, 1)
+    try:
+        with open(1, "w", closefd=False) as closed_stdout, mock.patch("sys.stdout", closed_stdout):
+            code = app(["stories", "top", "-n", "1", "--json"])
+    finally:
+        os.dup2(saved, 1)
+        os.close(saved)
+        os.close(write_fd)
+    assert code == 141

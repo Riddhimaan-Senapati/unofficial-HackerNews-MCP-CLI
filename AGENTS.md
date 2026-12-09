@@ -8,7 +8,7 @@ unless the task says otherwise.
 A read-only client for the official HackerNews API. One shared async client
 backs two entry points:
 
-- `hn`, a Typer CLI (`src/hn/cli.py`) for the terminal.
+- `hn`, an argparse CLI (`src/hn/cli.py`) for the terminal.
 - `hn-mcp`, a FastMCP 4 server (`src/hn/server.py`) on MCP SDK v2. It exposes
   the same operations as MCP tools, read-only resources, and prompts.
 
@@ -24,15 +24,21 @@ The layers, in order:
 - Optional model fields use `exclude_if=_is_none` so null fields are omitted
   from output while the output schema stays typed. Add it to new optional
   fields too.
-- `src/hn/models.py` holds the Pydantic models. `StoryCategory` is the single
-  source of truth for the six story lists (its endpoint stem, display title,
-  and story-list cap). Add a category or a model field here, not in each
-  interface.
+- `src/hn/models.py` holds the Pydantic models. `src/hn/enums.py` holds
+  `StoryCategory`, `OutputFormat`, and `strip_html`; `models.py` re-exports
+  them. `StoryCategory` is the single source of truth for the six story lists
+  (its endpoint stem, display title, and story-list cap). Add a category in
+  `enums.py` and a model field in `models.py`, not in each interface.
+- Keep `hn` startup fast. `cli.py` imports only the standard library and
+  `enums.py` at module level; import `rich`, `client.py`, and `models.py` inside the function
+  that needs them, with type-only imports under `TYPE_CHECKING`. `enums.py`
+  must not import pydantic, httpx, or rich. Check with
+  `python -X importtime -c "import hn.cli"`.
 - `src/hn/cli.py` does formatting and wire-up only. Every command takes
   `--format` (table in a terminal, text when piped), and `--json` is a shortcut
   for `--format json`. Report failures through `_fail` with the `EXIT_*` code
   that fits, never a traceback; `_run` already maps `HNError` to exit 4 and
-  Ctrl-C to 130. Keep the exit codes stable: scripts and agents depend on them. `src/hn/server.py`
+  Ctrl-C to 130, and `app` maps a closed output pipe to 141. Keep the exit codes stable: scripts and agents depend on them. `src/hn/server.py`
   does the same over MCP and also exposes
   `hn://` resources and the `daily_digest` and `thread_summary` prompts.
 - `skills/` holds the agent-facing skills and is the source of truth:
@@ -85,7 +91,11 @@ npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
 - FastMCP 4 uses MCP SDK v2 field names. Use snake_case fields such as
   `uri_template`, and do not depend on the camelCase compatibility bridge.
 - Add or update tests for behavior changes. Client and server tests mock the
-  API with `respx`. CLI tests use `typer.testing.CliRunner`.
+  API with `respx`. CLI tests use the `CliRunner` in
+  `tests/test_cli.py`, which calls `hn.cli.app(argv)` with redirected streams.
+- Add a CLI command with `command(...)` in `_build_parser`, and use `_int_range`
+  for bounded integers so range errors exit with code 2. Do not add a CLI
+  framework dependency: argparse keeps startup fast.
 
 ## Release rule
 

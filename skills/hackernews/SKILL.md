@@ -13,7 +13,7 @@ A read-only client for the official HackerNews API
 (https://github.com/HackerNews/API). It ships two entry points over one shared
 async client, so both behave the same way:
 
-- `hn`, a Typer CLI with Rich tables, for terminal use.
+- `hn`, an argparse CLI with Rich tables, for terminal use.
 - `hn-mcp`, a FastMCP 4 server exposing the same operations as MCP tools, for
   MCP clients like Claude Desktop.
 
@@ -47,7 +47,8 @@ takes precedence. Markdown and text output strip HTML. `-t`/`--timeout` (or
 `HN_TIMEOUT`) sets the per-request timeout in seconds.
 
 Exit codes: 0 success, 1 unexpected error, 2 usage error, 3 not found, 4
-network error (safe to retry), 130 interrupted. With `--json`, errors are JSON
+network error (safe to retry), 130 interrupted, 141 output pipe closed early
+(for example by `head`). With `--json`, errors are JSON
 on stderr with `code`, `message`, `transient`, and `suggestion` keys.
 
 ### Story lists

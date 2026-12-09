@@ -1,4 +1,4 @@
-"""Async HackerNews API client shared by the FastMCP server and the Typer CLI."""
+"""Async HackerNews API client shared by the FastMCP server and the CLI."""
 
 from __future__ import annotations
 

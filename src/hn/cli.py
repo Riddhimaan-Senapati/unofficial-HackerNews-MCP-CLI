@@ -1,4 +1,4 @@
-"""Typer CLI for the HackerNews API.
+"""Command-line interface for the HackerNews API, built on argparse.
 
 Examples::
 
@@ -11,104 +11,77 @@ Examples::
     hn stories top --json       # raw JSON for scripting
 
 Exit codes: 0 success, 1 unexpected error, 2 usage error, 3 not found,
-4 network error, 130 interrupted.
+4 network error, 130 interrupted, 141 output pipe closed early.
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
+import os
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
-from typing import Annotated, Any, NoReturn
-
-import typer
-from pydantic import BaseModel
-from rich.console import Console
-from rich.markup import escape
-from rich.panel import Panel
-from rich.table import Table
+from functools import cache
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from . import __version__
-from .client import HNClient, HNError
-from .models import Comment, Item, OutputFormat, StoryCategory, User, strip_html
+from .enums import OutputFormat, StoryCategory, strip_html
+
+if TYPE_CHECKING:
+    from rich.console import Console
+    from rich.table import Table
+
+    from .client import HNClient
+    from .models import Comment, Item, User
 
 EXIT_USAGE = 2
 EXIT_NOT_FOUND = 3
 EXIT_NETWORK = 4
 EXIT_INTERRUPTED = 130
+EXIT_BROKEN_PIPE = 141
 MAX_BATCH = 100
+DEFAULT_TIMEOUT = 10.0
 DOCS_URL = "https://github.com/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI#readme"
 
-app = typer.Typer(
-    add_completion=False,
-    no_args_is_help=True,
-    rich_markup_mode="rich",
-    context_settings={"help_option_names": ["-h", "--help"]},
-    epilog=f"Docs and issues: {DOCS_URL}",
-)
-console = Console()
-err_console = Console(stderr=True)
-_state: dict[str, Any] = {"timeout": 10.0, "json_errors": False}
+_state: dict[str, Any] = {"timeout": DEFAULT_TIMEOUT, "json_errors": False}
 
 
-def _version_callback(value: bool) -> None:
-    if value:
-        console.print(f"hn, version {__version__}")
-        raise typer.Exit()
+@cache
+def _console() -> Console:
+    from rich.console import Console
+
+    return Console()
 
 
-@app.callback()
-def main(
-    version: Annotated[
-        bool,
-        typer.Option(
-            "--version", "-V", help="Show the version and exit.", callback=_version_callback
-        ),
-    ] = False,
-    timeout: Annotated[
-        float,
-        typer.Option(
-            "--timeout",
-            "-t",
-            min=0.1,
-            envvar="HN_TIMEOUT",
-            help="Seconds to wait for each API request.",
-        ),
-    ] = 10.0,
-) -> None:
-    """Unofficial HackerNews command-line client."""
-    _state["timeout"] = timeout
-    _state["json_errors"] = False
+@cache
+def _err_console() -> Console:
+    from rich.console import Console
+
+    return Console(stderr=True)
 
 
-_FORMAT_OPT = Annotated[
-    OutputFormat | None,
-    typer.Option(
-        "--format",
-        "-f",
-        help="Output format: table, json, markdown, or text. "
-        "Defaults to table in a terminal and text when piped.",
-        show_default=False,
-    ),
-]
-_JSON_OPT = Annotated[
-    bool,
-    typer.Option("--json", help="Shortcut for --format json."),
-]
+def escape(text: str) -> str:
+    from rich.markup import escape as rich_escape
+
+    return rich_escape(text)
 
 
-def _resolve_format(fmt: OutputFormat | None, json_output: bool) -> OutputFormat:
+def _resolve_format(fmt: str | None, json_output: bool) -> OutputFormat:
     if json_output:
-        fmt = OutputFormat.json
+        resolved = OutputFormat.json
     elif fmt is None:
-        fmt = OutputFormat.table if sys.stdout.isatty() else OutputFormat.text
-    _state["json_errors"] = fmt is OutputFormat.json
-    return fmt
+        resolved = OutputFormat.table if sys.stdout.isatty() else OutputFormat.text
+    else:
+        resolved = OutputFormat(fmt)
+    _state["json_errors"] = resolved is OutputFormat.json
+    return resolved
 
 
 def _run(operation: Callable[[HNClient], Any]) -> Any:
+    from .client import HNError
+
     try:
         return asyncio.run(_with_client(operation))
     except HNError as e:
@@ -120,11 +93,13 @@ def _run(operation: Callable[[HNClient], Any]) -> Any:
             transient=True,
         )
     except KeyboardInterrupt:
-        err_console.print("Interrupted.")
-        raise typer.Exit(code=EXIT_INTERRUPTED) from None
+        _err_console().print("Interrupted.")
+        raise SystemExit(EXIT_INTERRUPTED) from None
 
 
 async def _with_client(operation: Callable[[HNClient], Any]) -> Any:
+    from .client import HNClient
+
     async with HNClient(timeout=_state["timeout"]) as hn:
         return await operation(hn)
 
@@ -161,10 +136,10 @@ def _fail(
             error["suggestion"] = suggestion
         sys.stderr.write(json.dumps({"error": error}) + "\n")
     else:
-        err_console.print(f"[bold red]Error:[/] {escape(message)}")
+        _err_console().print(f"[bold red]Error:[/] {escape(message)}")
         if suggestion:
-            err_console.print(f"[dim]  {escape(suggestion)}[/]")
-    raise typer.Exit(code=code)
+            _err_console().print(f"[dim]  {escape(suggestion)}[/]")
+    raise SystemExit(code)
 
 
 def _emit_json(obj: Any) -> None:
@@ -172,7 +147,7 @@ def _emit_json(obj: Any) -> None:
 
 
 def _json_default(o: Any) -> Any:
-    if isinstance(o, BaseModel):
+    if hasattr(o, "model_dump"):
         return o.model_dump(exclude_none=True)
     raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
 
@@ -194,6 +169,8 @@ def _meta_text(item: Item) -> str:
 
 
 def _stories_table(title: str, stories: list[Item]) -> Table:
+    from rich.table import Table
+
     table = Table(title=title, title_justify="left", expand=True, header_style="bold cyan")
     table.add_column("#", justify="right", style="dim", no_wrap=True)
     table.add_column("Title", style="bold", ratio=3)
@@ -226,7 +203,7 @@ def _render_stories(stories: list[Item], category: StoryCategory, fmt: OutputFor
         _write(f"No stories found in {category.title}.")
         return
     if fmt is OutputFormat.table:
-        console.print(_stories_table(category.title, stories))
+        _console().print(_stories_table(category.title, stories))
         return
     if fmt is OutputFormat.markdown:
         lines = [f"# {category.title}", ""]
@@ -266,6 +243,8 @@ def _render_item(item: Item, fmt: OutputFormat) -> None:
 
 
 def _print_item_panel(item: Item) -> None:
+    from rich.panel import Panel
+
     header = escape(item.title or f"{(item.type or 'item').title()} {item.id}")
     meta = " | ".join(
         part
@@ -284,7 +263,7 @@ def _print_item_panel(item: Item) -> None:
         body_parts.append(escape(_plain(item.text)))
     if item.hn_url:
         body_parts.append(f"[dim]{item.hn_url}[/dim]")
-    console.print(
+    _console().print(
         Panel(
             "\n\n".join(body_parts),
             title=header,
@@ -327,14 +306,14 @@ def _comment_lines(tree: list[Comment], *, markdown: bool, indent: int = 0) -> I
 
 def _print_comment(node: Comment, indent: int) -> None:
     pad = "  " * indent
-    console.print(
+    _console().print(
         f"{pad}[green]{escape(node.by or '[deleted]')}[/] [dim]| {_relative_time(node.time)}[/]"
     )
     text = _plain(node.text)
     if text:
         for line in text.splitlines():
-            console.print(f"{pad}{escape(line)}")
-    console.print()
+            _console().print(f"{pad}{escape(line)}")
+    _console().print()
     for reply in node.replies:
         _print_comment(reply, indent + 1)
 
@@ -357,7 +336,9 @@ def _render_user(user: User, fmt: OutputFormat) -> None:
             lines.append(escape(_plain(user.about)))
         if user.hn_url:
             lines.append(f"\n[dim]{user.hn_url}[/dim]")
-        console.print(Panel("\n".join(lines), title=escape(user.id), title_align="left"))
+        from rich.panel import Panel
+
+        _console().print(Panel("\n".join(lines), title=escape(user.id), title_align="left"))
         return
     out = [
         f"# {user.id}",
@@ -373,49 +354,25 @@ def _render_user(user: User, fmt: OutputFormat) -> None:
     _write("\n".join(out))
 
 
-@app.command(
-    epilog=(
-        "Examples:\n"
-        "  hn stories top\n"
-        "  hn stories ask --limit 5\n"
-        "  hn stories job --offset 20 --json"
-    )
-)
-def stories(
-    category: Annotated[
-        StoryCategory, typer.Argument(help="Which list: top, new, best, ask, show, or job.")
-    ],
-    limit: Annotated[
-        int, typer.Option("--limit", "-n", min=1, max=500, help="Number of stories.")
-    ] = 30,
-    offset: Annotated[int, typer.Option("--offset", min=0, help="Skip this many stories.")] = 0,
-    fmt: _FORMAT_OPT = None,
-    json_output: _JSON_OPT = False,
-) -> None:
-    """Show stories from a category: top, new, best, ask, show, or job."""
-    fmt = _resolve_format(fmt, json_output)
-    if offset + limit > category.max_limit:
+def _stories(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
+    category = StoryCategory(args.category)
+    if args.offset + args.limit > category.max_limit:
         _fail(
             f"{category.title} hold at most {category.max_limit} stories.",
             f"hn stories {category.value} --limit {category.max_limit}",
             code=EXIT_USAGE,
             kind="usage",
         )
-    stories_list = _run(lambda hn: hn.get_stories(category, limit=limit, offset=offset))
+    stories_list = _run(lambda hn: hn.get_stories(category, limit=args.limit, offset=args.offset))
     _render_stories(stories_list, category, fmt)
 
 
-@app.command(epilog="Examples:\n  hn item 8863\n  hn item 8863 --json")
-def item(
-    item_id: Annotated[int, typer.Argument(help="The numeric item id.")],
-    fmt: _FORMAT_OPT = None,
-    json_output: _JSON_OPT = False,
-) -> None:
-    """Show a single item (story, comment, job, or poll)."""
-    fmt = _resolve_format(fmt, json_output)
-    result = _run(lambda hn: hn.get_item(item_id))
+def _item(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
+    result = _run(lambda hn: hn.get_item(args.item_id))
     if result is None:
-        _fail(f"No item found with id {item_id}.", "hn stories top --json")
+        _fail(f"No item found with id {args.item_id}.", "hn stories top --json")
     _render_item(result, fmt)
 
 
@@ -440,24 +397,9 @@ def _parse_ids(raw: list[str]) -> list[int]:
     return ids
 
 
-@app.command(
-    epilog=(
-        "Examples:\n"
-        "  hn items 8863 121003\n"
-        "  hn stories top --json | jq '.[].id' | hn items - --json"
-    )
-)
-def items(
-    item_ids: Annotated[
-        list[str],
-        typer.Argument(help="Item ids, or - to read whitespace-separated ids from stdin."),
-    ],
-    fmt: _FORMAT_OPT = None,
-    json_output: _JSON_OPT = False,
-) -> None:
-    """Show up to 100 items at once, in order, skipping ids that do not exist."""
-    fmt = _resolve_format(fmt, json_output)
-    ids = _parse_ids(item_ids)
+def _items(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
+    ids = _parse_ids(args.item_ids)
     found = _run(lambda hn: hn.get_items(ids))
     if fmt is OutputFormat.json:
         _emit_json(found)
@@ -470,54 +412,26 @@ def items(
         _render_item(it, fmt)
 
 
-@app.command(
-    epilog=(
-        "Examples:\n"
-        "  hn comments 8863\n"
-        "  hn comments 8863 --depth 2\n"
-        "  hn comments 8863 --format markdown"
-    )
-)
-def comments(
-    item_id: Annotated[int, typer.Argument(help="Id of the story or comment.")],
-    depth: Annotated[
-        int, typer.Option("--depth", "-d", min=0, max=5, help="Reply nesting depth.")
-    ] = 1,
-    limit: Annotated[
-        int, typer.Option("--limit", "-n", min=1, max=100, help="Max comments per level.")
-    ] = 30,
-    offset: Annotated[
-        int, typer.Option("--offset", min=0, help="Skip this many top-level comments.")
-    ] = 0,
-    fmt: _FORMAT_OPT = None,
-    json_output: _JSON_OPT = False,
-) -> None:
-    """Show the threaded comment tree for an item."""
-    fmt = _resolve_format(fmt, json_output)
+def _comments(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
     tree = _run(
-        lambda hn: hn.get_comments(item_id, max_depth=depth, max_per_level=limit, offset=offset)
+        lambda hn: hn.get_comments(
+            args.item_id, max_depth=args.depth, max_per_level=args.limit, offset=args.offset
+        )
     )
     _render_comments(tree, fmt)
 
 
-@app.command(epilog="Examples:\n  hn user pg\n  hn user pg --json")
-def user(
-    username: Annotated[str, typer.Argument(help="The case-sensitive username.")],
-    fmt: _FORMAT_OPT = None,
-    json_output: _JSON_OPT = False,
-) -> None:
-    """Show a user's public profile."""
-    fmt = _resolve_format(fmt, json_output)
-    result = _run(lambda hn: hn.get_user(username))
+def _user(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
+    result = _run(lambda hn: hn.get_user(args.username))
     if result is None:
-        _fail(f"No user found with username '{username}'.", "hn user pg")
+        _fail(f"No user found with username '{args.username}'.", "hn user pg")
     _render_user(result, fmt)
 
 
-@app.command(epilog="Examples:\n  hn max-item\n  hn max-item --json")
-def max_item(fmt: _FORMAT_OPT = None, json_output: _JSON_OPT = False) -> None:
-    """Show the id of the most recently created item."""
-    fmt = _resolve_format(fmt, json_output)
+def _max_item(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
     result = _run(lambda hn: hn.get_max_item_id())
     if fmt is OutputFormat.json:
         _emit_json({"max_item_id": result})
@@ -525,10 +439,8 @@ def max_item(fmt: _FORMAT_OPT = None, json_output: _JSON_OPT = False) -> None:
     _write(str(result))
 
 
-@app.command(epilog="Examples:\n  hn updates\n  hn updates --json")
-def updates(fmt: _FORMAT_OPT = None, json_output: _JSON_OPT = False) -> None:
-    """Show items and profiles that changed most recently."""
-    fmt = _resolve_format(fmt, json_output)
+def _updates(args: argparse.Namespace) -> None:
+    fmt = _resolve_format(args.format, args.json)
     result = _run(lambda hn: hn.get_updates())
     if fmt is OutputFormat.json:
         _emit_json(result)
@@ -545,5 +457,197 @@ def updates(fmt: _FORMAT_OPT = None, json_output: _JSON_OPT = False) -> None:
     )
 
 
+def _int_range(lo: int, hi: int | None = None) -> Callable[[str], int]:
+    def convert(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"'{text}' is not an integer") from None
+        if value < lo or (hi is not None and value > hi):
+            bound = f"between {lo} and {hi}" if hi is not None else f"at least {lo}"
+            raise argparse.ArgumentTypeError(f"{value} is not {bound}")
+        return value
+
+    return convert
+
+
+def _timeout(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a number") from None
+    if value < 0.1:
+        raise argparse.ArgumentTypeError(f"{value} is less than 0.1")
+    return value
+
+
+def _examples(*lines: str) -> str:
+    return "examples:\n" + "\n".join(f"  {line}" for line in lines)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    formatter = argparse.RawDescriptionHelpFormatter
+    parser = argparse.ArgumentParser(
+        prog="hn",
+        description="Unofficial HackerNews command-line client.",
+        epilog=(
+            "exit codes: 0 success, 1 unexpected error, 2 usage error, 3 not found,\n"
+            "            4 network error, 130 interrupted, 141 output pipe closed\n\n"
+            f"Docs and issues: {DOCS_URL}"
+        ),
+        formatter_class=formatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument("-V", "--version", action="version", version=f"hn, version {__version__}")
+    parser.add_argument(
+        "-t",
+        "--timeout",
+        type=_timeout,
+        metavar="SECONDS",
+        help=(
+            f"seconds to wait for each API request (env: HN_TIMEOUT, default: {DEFAULT_TIMEOUT:g})"
+        ),
+    )
+
+    output = argparse.ArgumentParser(add_help=False)
+    output.add_argument(
+        "-f",
+        "--format",
+        choices=[f.value for f in OutputFormat],
+        help="output format; defaults to table in a terminal and text when piped",
+    )
+    output.add_argument("--json", action="store_true", help="shortcut for --format json")
+
+    commands = parser.add_subparsers(title="commands", metavar="COMMAND")
+
+    def command(
+        name: str, summary: str, handler: Callable[[argparse.Namespace], None], examples: str
+    ) -> argparse.ArgumentParser:
+        sub = commands.add_parser(
+            name,
+            help=summary,
+            description=summary,
+            epilog=examples,
+            parents=[output],
+            formatter_class=formatter,
+            allow_abbrev=False,
+        )
+        sub.set_defaults(handler=handler)
+        return sub
+
+    categories = [c.value for c in StoryCategory]
+    sub = command(
+        "stories",
+        "Show stories from a category: top, new, best, ask, show, or job.",
+        _stories,
+        _examples(
+            "hn stories top", "hn stories ask --limit 5", "hn stories job --offset 20 --json"
+        ),
+    )
+    sub.add_argument("category", metavar="CATEGORY", choices=categories, help=", ".join(categories))
+    sub.add_argument(
+        "-n", "--limit", type=_int_range(1, 500), default=30, help="number of stories (default: 30)"
+    )
+    sub.add_argument(
+        "--offset", type=_int_range(0), default=0, help="skip this many stories (default: 0)"
+    )
+
+    sub = command(
+        "item",
+        "Show a single item (story, comment, job, or poll).",
+        _item,
+        _examples("hn item 8863", "hn item 8863 --json"),
+    )
+    sub.add_argument("item_id", metavar="ID", type=_int_range(0), help="the numeric item id")
+
+    sub = command(
+        "items",
+        f"Show up to {MAX_BATCH} items at once, in order, skipping ids that do not exist.",
+        _items,
+        _examples(
+            "hn items 8863 121003", "hn stories top --json | jq '.[].id' | hn items - --json"
+        ),
+    )
+    sub.add_argument(
+        "item_ids",
+        metavar="ID",
+        nargs="+",
+        help="item ids, or - to read whitespace-separated ids from stdin",
+    )
+
+    sub = command(
+        "comments",
+        "Show the threaded comment tree for an item.",
+        _comments,
+        _examples(
+            "hn comments 8863", "hn comments 8863 --depth 2", "hn comments 8863 --format markdown"
+        ),
+    )
+    sub.add_argument("item_id", metavar="ID", type=_int_range(0), help="id of the story or comment")
+    sub.add_argument(
+        "-d", "--depth", type=_int_range(0, 5), default=1, help="reply nesting depth (default: 1)"
+    )
+    sub.add_argument(
+        "-n",
+        "--limit",
+        type=_int_range(1, 100),
+        default=30,
+        help="max comments per level (default: 30)",
+    )
+    sub.add_argument(
+        "--offset",
+        type=_int_range(0),
+        default=0,
+        help="skip this many top-level comments (default: 0)",
+    )
+
+    sub = command(
+        "user",
+        "Show a user's public profile.",
+        _user,
+        _examples("hn user pg", "hn user pg --json"),
+    )
+    sub.add_argument("username", metavar="USERNAME", help="the case-sensitive username")
+
+    command(
+        "max-item",
+        "Show the id of the most recently created item.",
+        _max_item,
+        _examples("hn max-item", "hn max-item --json"),
+    )
+    command(
+        "updates",
+        "Show items and profiles that changed most recently.",
+        _updates,
+        _examples("hn updates", "hn updates --json"),
+    )
+    return parser
+
+
+def app(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if getattr(args, "handler", None) is None:
+        parser.print_help(sys.stderr)
+        return EXIT_USAGE
+    timeout = args.timeout
+    if timeout is None:
+        env = os.environ.get("HN_TIMEOUT")
+        try:
+            timeout = _timeout(env) if env else DEFAULT_TIMEOUT
+        except argparse.ArgumentTypeError as e:
+            parser.error(f"HN_TIMEOUT: {e}")
+    _state["timeout"] = timeout
+    _state["json_errors"] = False
+    try:
+        args.handler(args)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        return EXIT_BROKEN_PIPE
+    return 0
+
+
 if __name__ == "__main__":
-    app()
+    sys.exit(app())
