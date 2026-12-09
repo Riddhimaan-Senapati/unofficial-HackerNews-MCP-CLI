@@ -34,3 +34,13 @@ def test_comment_stripped_recurses():
 
 def test_output_format_values():
     assert {f.value for f in OutputFormat} == {"table", "json", "markdown", "text"}
+
+
+def test_serialization_omits_null_fields():
+    dumped = Item(id=1, type="story", title="t").model_dump(mode="json")
+    assert dumped == {
+        "id": 1,
+        "type": "story",
+        "title": "t",
+        "hn_url": "https://news.ycombinator.com/item?id=1",
+    }

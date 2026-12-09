@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 import respx
 
+import hn.client as client_module
 from hn.client import BASE_URL, HNClient, HNError
 from hn.models import StoryCategory
 
@@ -36,7 +39,6 @@ async def test_get_item_parses_story():
 
 @respx.mock
 async def test_get_item_missing_returns_none():
-    # The real API returns the literal JSON `null` for missing items.
     respx.get(f"{BASE_URL}/item/1.json").mock(return_value=httpx.Response(200, text="null"))
     async with HNClient() as hn:
         assert await hn.get_item(1) is None
@@ -100,7 +102,6 @@ async def test_get_comments_builds_nested_tree():
     assert len(tree) == 1
     assert tree[0].id == 2
     assert tree[0].replies[0].id == 3
-    # max_depth=1 means the grandchild's own replies are not expanded.
     assert tree[0].replies[0].replies == []
 
 
@@ -175,9 +176,11 @@ async def test_get_item_is_cached():
 
 @respx.mock
 async def test_cache_disabled_with_zero_ttl():
-    route = respx.get(f"{BASE_URL}/item/8863.json").mock(
-        return_value=httpx.Response(200, json=STORY_ITEM)
-    )
+    async def slow_response(request):
+        await asyncio.sleep(0.01)
+        return httpx.Response(200, json=STORY_ITEM)
+
+    route = respx.get(f"{BASE_URL}/item/8863.json").mock(side_effect=slow_response)
     async with HNClient(cache_ttl=0) as hn:
         await hn.get_item(8863)
         await hn.get_item(8863)
@@ -191,3 +194,31 @@ async def test_max_item_is_not_cached():
         await hn.get_max_item_id()
         await hn.get_max_item_id()
     assert route.call_count == 2
+
+
+@respx.mock
+async def test_concurrent_requests_for_same_path_are_coalesced():
+    async def slow_response(request):
+        await asyncio.sleep(0.01)
+        return httpx.Response(200, json=STORY_ITEM)
+
+    route = respx.get(f"{BASE_URL}/item/8863.json").mock(side_effect=slow_response)
+    async with HNClient(cache_ttl=0) as hn:
+        items = await hn.get_items([8863, 8863, 8863])
+    assert [i.id for i in items] == [8863, 8863, 8863]
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_failed_coalesced_request_raises_for_every_caller():
+    respx.get(f"{BASE_URL}/item/1.json").mock(return_value=httpx.Response(500))
+    async with HNClient() as hn:
+        results = await asyncio.gather(hn.get_item(1), hn.get_item(1), return_exceptions=True)
+    assert all(isinstance(r, HNError) for r in results)
+
+
+def test_cache_is_bounded(monkeypatch):
+    monkeypatch.setattr(client_module, "MAX_CACHE_ENTRIES", 3)
+    for i in range(5):
+        client_module._cache_put(f"k{i}", i, 60)
+    assert list(client_module._cache) == ["k2", "k3", "k4"]

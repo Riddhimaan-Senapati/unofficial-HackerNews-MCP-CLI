@@ -140,7 +140,7 @@ example, in a Claude Desktop or Claude Code MCP config:
 |------|---------|
 | `get_stories(category, limit, offset, strip_html)` | Story list; category is one of `top`, `new`, `best`, `ask`, `show`, or `job` |
 | `get_item(item_id, strip_html)` | One story, comment, job, or poll (null if missing) |
-| `get_items(item_ids, strip_html)` | A batch of items by id, in order, with missing ids dropped |
+| `get_items(item_ids, strip_html)` | A batch of 1 to 100 items by id, in order, with missing ids dropped |
 | `get_comments(item_id, max_depth, max_per_level, offset, strip_html)` | Threaded comment tree |
 | `get_user(username, strip_html)` | Public profile (null if no public activity) |
 | `get_max_item_id()` | id of the newest item |
@@ -175,6 +175,8 @@ Read-only JSON at stable URIs:
 - The client keeps a short in-process cache, about 60 seconds, for item, user,
   and story responses. It mainly helps the long-lived MCP server. `max_item` and
   `updates` are never cached.
+- Fields the API left unset are omitted from JSON output rather than sent as
+  `null`. Check for a key's presence, not for a `null` value.
 - `get_stories` sends one request per story, so a large `--limit` means many
   requests. The requests run concurrently, so keep the limit modest.
 - The official API has no full-text search. To find a story, you need its id,

@@ -3,16 +3,16 @@ name = "hackernews-mcp-cli"
 version = "0.3.0"
 description = "Unofficial HackerNews MCP server and CLI, built with FastMCP and Typer"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Riddhimaan Senapati" }]
 keywords = ["hackernews", "mcp", "fastmcp", "cli", "typer"]
 dependencies = [
-    "fastmcp>=4.0.4",
-    "httpx>=0.28.1",
-    "typer>=0.27.2",
+    "fastmcp>=4.2.8",
+    "httpx>=0.29.0",
+    "typer>=0.29.3",
     "rich>=15.0.0",
-    "pydantic>=2.13.5",
+    "pydantic>=2.14.4",
 ]
 
 [project.scripts]
@@ -32,10 +32,10 @@ packages = ["src/hn"]
 
 [dependency-groups]
 dev = [
-    "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "respx>=0.23.1",
-    "ruff>=0.16.8",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
@@ -44,7 +44,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "W"]

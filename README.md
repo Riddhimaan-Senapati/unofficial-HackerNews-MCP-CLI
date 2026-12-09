@@ -11,7 +11,7 @@
   <a href="https://github.com/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI/actions/workflows/release.yml"><img src="https://github.com/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI/actions/workflows/release.yml/badge.svg" alt="Release workflow"></a>
   <a href="https://skills.sh/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI"><img src="https://skills.sh/b/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI" alt="skills.sh"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI.svg" alt="license"></a>
-  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@ npx skills add Riddhimaan-Senapati/unofficial-HackerNews-MCP-CLI
 
 ## Install
 
-Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/).
+Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                  # create .venv and install the locked dependencies
@@ -146,7 +146,7 @@ Register it with an MCP client such as Claude Desktop or Claude Code:
 |------|-------------|
 | `get_stories(category, limit, offset, strip_html)` | A list of stories; `category` is one of `top`, `new`, `best`, `ask`, `show`, or `job` |
 | `get_item(item_id, strip_html)` | A single story, comment, job, or poll |
-| `get_items(item_ids, strip_html)` | A batch of items by id, in order, with missing ids dropped |
+| `get_items(item_ids, strip_html)` | A batch of 1 to 100 items by id, in order, with missing ids dropped |
 | `get_comments(item_id, max_depth, max_per_level, offset, strip_html)` | Threaded comment tree |
 | `get_user(username, strip_html)` | A user's public profile |
 | `get_max_item_id()` | id of the most recently created item |
@@ -206,9 +206,15 @@ tests/        # pytest + respx (mocked API)
 lists: it holds a category's endpoint stem, display title, and cap. Add a
 category or a model field there, not in each interface.
 
-The client keeps a short in-process cache, about 60 seconds, for item, user, and
-story responses. It mainly helps the long-lived MCP server; the CLI exits
-between commands. `max_item` and `updates` are never cached.
+The client keeps a short in-process cache, about 60 seconds and at most 4,096
+entries, for item, user, and story responses. Concurrent requests for the same
+resource share one network call. The MCP server reuses one pooled HTTP client
+for its lifetime, and comment trees expand sibling threads concurrently. The
+cache mainly helps the long-lived MCP server; the CLI exits between commands.
+`max_item` and `updates` are never cached.
+
+Serialized items, comments, and users omit fields whose value is null, so JSON
+output only carries the fields the API returned.
 
 Changing behavior also means updating the docs in the same change: README,
 CONTRIBUTING, RELEASING, the source skills, and AGENTS.md. Only the maintainer
@@ -225,7 +231,7 @@ uv run ruff format --check . # formatting
 uv run pytest                # test suite (API calls are mocked)
 ```
 
-CI runs lint, formatting, and the test suite on Python 3.10 through 3.13 via
+CI runs lint, formatting, and the test suite on Python 3.11 through 3.13 via
 GitHub Actions. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ## License

@@ -16,9 +16,14 @@ The layers, in order:
 
 - `src/hn/client.py` owns every network call. Keep the CLI and the server thin
   over it, so the two interfaces never drift. It handles the bounded concurrency,
-  the API's `null` sentinel for missing resources, and a short in-process cache
-  (about 60 seconds) for item, user, and story responses. `max_item` and
-  `updates` are never cached.
+  the API's `null` sentinel for missing resources, coalescing of concurrent
+  requests for the same path, and a short, bounded in-process cache (about 60
+  seconds, 4,096 entries) for item, user, and story responses. `max_item` and
+  `updates` are never cached. `server.py` reuses one `HNClient` through
+  `_hn()`, and the FastMCP lifespan closes it.
+- Optional model fields use `exclude_if=_is_none` so null fields are omitted
+  from output while the output schema stays typed. Add it to new optional
+  fields too.
 - `src/hn/models.py` holds the Pydantic models. `StoryCategory` is the single
   source of truth for the six story lists (its endpoint stem, display title,
   and story-list cap). Add a category or a model field here, not in each

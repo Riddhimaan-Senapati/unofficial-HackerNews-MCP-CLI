@@ -4,7 +4,7 @@ Thanks for your interest in improving **unofficial-HackerNews-MCP-CLI**!
 
 ## Development setup
 
-Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/).
+Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync --dev        # install runtime + dev dependencies
@@ -20,7 +20,7 @@ uv run ruff format --check . # formatting (drop --check to auto-format)
 uv run pytest -q             # tests (all API calls are mocked)
 ```
 
-CI runs the test suite on Python 3.10 through 3.13, so keep changes compatible
+CI runs the test suite on Python 3.11 through 3.13, so keep changes compatible
 across those versions.
 
 ## Updating dependencies

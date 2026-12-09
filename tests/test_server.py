@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 import respx
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from hn.client import BASE_URL
 from hn.server import mcp
@@ -124,5 +126,12 @@ async def test_get_comments_tool_returns_typed_tree():
     respx.get(f"{BASE_URL}/item/3.json").mock(return_value=httpx.Response(200, json=grandchild))
     async with Client(mcp) as client:
         res = await client.call_tool("get_comments", {"item_id": 1, "max_depth": 1})
-    assert res.data[0]["id"] == 2
-    assert res.data[0]["replies"][0]["id"] == 3
+    tree = res.structured_content["result"]
+    assert tree[0]["id"] == 2
+    assert tree[0]["replies"][0]["id"] == 3
+
+
+async def test_get_items_rejects_oversized_batch():
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError):
+            await client.call_tool("get_items", {"item_ids": list(range(101))})

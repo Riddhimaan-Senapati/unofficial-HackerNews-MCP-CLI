@@ -16,7 +16,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Callable, Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import typer
@@ -57,8 +57,6 @@ def main(
     """Unofficial HackerNews command-line client."""
 
 
-# -- helpers ---------------------------------------------------------------
-
 _FORMAT_OPT = Annotated[
     OutputFormat,
     typer.Option("--format", "-f", help="Output format: table, json, markdown, or text."),
@@ -74,7 +72,6 @@ def _resolve_format(fmt: OutputFormat, json_output: bool) -> OutputFormat:
 
 
 def _run(operation: Callable[[HNClient], Any]) -> Any:
-    """Run an async client operation, closing the client cleanly."""
     return asyncio.run(_with_client(operation))
 
 
@@ -90,7 +87,7 @@ def _write(text: str) -> None:
 def _relative_time(ts: int | None) -> str:
     if ts is None:
         return "-"
-    delta = datetime.now(timezone.utc) - datetime.fromtimestamp(ts, tz=timezone.utc)
+    delta = datetime.now(UTC) - datetime.fromtimestamp(ts, tz=UTC)
     seconds = int(delta.total_seconds())
     if seconds < 60:
         return f"{seconds}s ago"
@@ -109,7 +106,6 @@ def _fail(message: str, suggestion: str | None = None) -> None:
 
 
 def _emit_json(obj: Any) -> None:
-    """Serialize a pydantic model (or list/dict of them) as compact JSON."""
     _write(json.dumps(obj, default=_json_default))
 
 
@@ -158,9 +154,6 @@ def _stories_table(title: str, stories: list[Item]) -> Table:
             str(s.id),
         )
     return table
-
-
-# -- renderers -------------------------------------------------------------
 
 
 def _render_stories(stories: list[Item], category: StoryCategory, fmt: OutputFormat) -> None:
@@ -289,9 +282,7 @@ def _render_user(user: User, fmt: OutputFormat) -> None:
         _emit_json(user)
         return
     created = (
-        datetime.fromtimestamp(user.created, tz=timezone.utc).strftime("%Y-%m-%d")
-        if user.created
-        else "-"
+        datetime.fromtimestamp(user.created, tz=UTC).strftime("%Y-%m-%d") if user.created else "-"
     )
     if fmt is OutputFormat.table:
         lines = [
@@ -318,9 +309,6 @@ def _render_user(user: User, fmt: OutputFormat) -> None:
     if user.about:
         out.extend(["", _plain(user.about)])
     _write("\n".join(out))
-
-
-# -- commands --------------------------------------------------------------
 
 
 @app.command(

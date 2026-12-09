@@ -9,11 +9,16 @@ unknown additions never break parsing.
 from __future__ import annotations
 
 import re
-from enum import Enum
+from enum import StrEnum
 from html import unescape
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+)
 
 ItemType = Literal["job", "story", "comment", "poll", "pollopt"]
 
@@ -24,7 +29,11 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _PARAGRAPH_RE = re.compile(r"<p>")
 
 
-class OutputFormat(str, Enum):
+def _is_none(value: Any) -> bool:
+    return value is None
+
+
+class OutputFormat(StrEnum):
     """How the CLI renders a result. Values are the user-facing `--format` tokens."""
 
     table = "table"
@@ -34,11 +43,6 @@ class OutputFormat(str, Enum):
 
 
 def strip_html(value: str | None) -> str | None:
-    """Strip HTML tags from a HackerNews text field.
-
-    Turns ``<p>`` into blank lines and removes every other tag, then unescapes
-    entities. ``None`` passes through so optional fields stay absent.
-    """
     if value is None:
         return None
     text = _PARAGRAPH_RE.sub("\n\n", value)
@@ -46,7 +50,7 @@ def strip_html(value: str | None) -> str | None:
     return unescape(text).strip()
 
 
-class StoryCategory(str, Enum):
+class StoryCategory(StrEnum):
     """The six story-list categories, named as the CLI and MCP expose them.
 
     Each member's value is its user-facing token (``"top"``, ``"new"``, ...),
@@ -95,14 +99,12 @@ _CATEGORY_TITLES = {
 
 
 def item_url(item_id: int | None) -> str | None:
-    """The canonical news.ycombinator.com discussion link for an item id."""
     if item_id is None:
         return None
     return HN_ITEM_URL.format(id=item_id)
 
 
 def user_url(username: str | None) -> str | None:
-    """The canonical news.ycombinator.com profile link for a username."""
     if username is None:
         return None
     return HN_USER_URL.format(id=username)
@@ -115,31 +117,55 @@ class Item(BaseModel):
 
     id: int = Field(description="The item's unique id.")
     type: ItemType | None = Field(
-        default=None, description="One of 'job', 'story', 'comment', 'poll', 'pollopt'."
+        default=None,
+        exclude_if=_is_none,
+        description="One of 'job', 'story', 'comment', 'poll', 'pollopt'.",
     )
-    by: str | None = Field(default=None, description="The username of the item's author.")
-    time: int | None = Field(default=None, description="Creation date, in Unix time.")
-    text: str | None = Field(default=None, description="The comment, story or poll text (HTML).")
-    url: str | None = Field(default=None, description="The URL of the story.")
-    score: int | None = Field(default=None, description="The story's score, or poll option votes.")
+    by: str | None = Field(
+        default=None, exclude_if=_is_none, description="The username of the item's author."
+    )
+    time: int | None = Field(
+        default=None, exclude_if=_is_none, description="Creation date, in Unix time."
+    )
+    text: str | None = Field(
+        default=None, exclude_if=_is_none, description="The comment, story or poll text (HTML)."
+    )
+    url: str | None = Field(default=None, exclude_if=_is_none, description="The URL of the story.")
+    score: int | None = Field(
+        default=None, exclude_if=_is_none, description="The story's score, or poll option votes."
+    )
     title: str | None = Field(
-        default=None, description="The title of the story, poll or job (HTML)."
+        default=None, exclude_if=_is_none, description="The title of the story, poll or job (HTML)."
     )
     parent: int | None = Field(
-        default=None, description="The comment's parent: either another comment or the story."
+        default=None,
+        exclude_if=_is_none,
+        description="The comment's parent: either another comment or the story.",
     )
-    poll: int | None = Field(default=None, description="The pollopt's associated poll.")
+    poll: int | None = Field(
+        default=None, exclude_if=_is_none, description="The pollopt's associated poll."
+    )
     kids: list[int] | None = Field(
-        default=None, description="The ids of the item's comments, in ranked display order."
+        default=None,
+        exclude_if=_is_none,
+        description="The ids of the item's comments, in ranked display order.",
     )
     parts: list[int] | None = Field(
-        default=None, description="A list of related pollopts, in display order."
+        default=None,
+        exclude_if=_is_none,
+        description="A list of related pollopts, in display order.",
     )
     descendants: int | None = Field(
-        default=None, description="In the case of stories or polls, the total comment count."
+        default=None,
+        exclude_if=_is_none,
+        description="In the case of stories or polls, the total comment count.",
     )
-    deleted: bool | None = Field(default=None, description="True if the item is deleted.")
-    dead: bool | None = Field(default=None, description="True if the item is dead.")
+    deleted: bool | None = Field(
+        default=None, exclude_if=_is_none, description="True if the item is deleted."
+    )
+    dead: bool | None = Field(
+        default=None, exclude_if=_is_none, description="True if the item is dead."
+    )
 
     @computed_field(description="Canonical HackerNews discussion link.")
     @property
@@ -147,7 +173,6 @@ class Item(BaseModel):
         return item_url(self.id)
 
     def stripped(self) -> Item:
-        """A copy with HTML removed from ``text`` and ``title``."""
         return self.model_copy(
             update={"text": strip_html(self.text), "title": strip_html(self.title)}
         )
@@ -160,14 +185,18 @@ class User(BaseModel):
 
     id: str = Field(description="The user's unique username. Case-sensitive.")
     created: int | None = Field(
-        default=None, description="Creation date of the user, in Unix time."
+        default=None, exclude_if=_is_none, description="Creation date of the user, in Unix time."
     )
-    karma: int | None = Field(default=None, description="The user's karma.")
+    karma: int | None = Field(default=None, exclude_if=_is_none, description="The user's karma.")
     about: str | None = Field(
-        default=None, description="The user's optional self-description (HTML)."
+        default=None,
+        exclude_if=_is_none,
+        description="The user's optional self-description (HTML).",
     )
     submitted: list[int] | None = Field(
-        default=None, description="List of the user's stories, polls and comments."
+        default=None,
+        exclude_if=_is_none,
+        description="List of the user's stories, polls and comments.",
     )
 
     @computed_field(description="Canonical HackerNews profile link.")
@@ -176,7 +205,6 @@ class User(BaseModel):
         return user_url(self.id)
 
     def stripped(self) -> User:
-        """A copy with HTML removed from ``about``."""
         return self.model_copy(update={"about": strip_html(self.about)})
 
 
@@ -189,15 +217,27 @@ class Comment(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    id: int | None = Field(default=None, description="The comment's id, if present.")
-    by: str | None = Field(default=None, description="The comment's author.")
-    time: int | None = Field(default=None, description="Creation date, in Unix time.")
-    text: str | None = Field(default=None, description="The comment body (HTML).")
-    kids: list[int] | None = Field(
-        default=None, description="The ids of the comment's replies, in display order."
+    id: int | None = Field(
+        default=None, exclude_if=_is_none, description="The comment's id, if present."
     )
-    deleted: bool | None = Field(default=None, description="True if the comment is deleted.")
-    dead: bool | None = Field(default=None, description="True if the comment is dead.")
+    by: str | None = Field(default=None, exclude_if=_is_none, description="The comment's author.")
+    time: int | None = Field(
+        default=None, exclude_if=_is_none, description="Creation date, in Unix time."
+    )
+    text: str | None = Field(
+        default=None, exclude_if=_is_none, description="The comment body (HTML)."
+    )
+    kids: list[int] | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description="The ids of the comment's replies, in display order.",
+    )
+    deleted: bool | None = Field(
+        default=None, exclude_if=_is_none, description="True if the comment is deleted."
+    )
+    dead: bool | None = Field(
+        default=None, exclude_if=_is_none, description="True if the comment is dead."
+    )
     replies: list[Comment] = Field(
         default_factory=list, description="The comment's expanded child replies."
     )
@@ -208,7 +248,6 @@ class Comment(BaseModel):
         return item_url(self.id)
 
     def stripped(self) -> Comment:
-        """A copy with HTML removed from this comment and every reply."""
         return self.model_copy(
             update={
                 "text": strip_html(self.text),

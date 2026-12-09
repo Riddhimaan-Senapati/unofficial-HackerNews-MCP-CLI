@@ -1,19 +1,11 @@
-"""FastMCP server exposing the HackerNews API as MCP tools.
-
-Run it directly for stdio transport (the default used by MCP clients like
-Claude Desktop / Claude Code)::
-
-    hn-mcp
-    # or
-    python -m hn.server
-    # or, over HTTP:
-    hn-mcp --http --port 8000
-"""
+"""FastMCP server exposing the HackerNews API as MCP tools, resources, and prompts."""
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
@@ -23,8 +15,30 @@ from pydantic import BaseModel, Field
 from .client import HNClient
 from .models import Comment, Item, StoryCategory, Updates, User
 
+_shared: HNClient | None = None
+
+
+def _hn() -> HNClient:
+    global _shared
+    if _shared is None:
+        _shared = HNClient()
+    return _shared
+
+
+@asynccontextmanager
+async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
+    global _shared
+    try:
+        yield
+    finally:
+        if _shared is not None:
+            client, _shared = _shared, None
+            await client.aclose()
+
+
 mcp = FastMCP(
     name="HackerNews",
+    lifespan=_lifespan,
     instructions=(
         "Tools for the official HackerNews API. Use `get_stories` for the front "
         "page and category lists (top/new/best/ask/show/job), `get_item` for a "
@@ -73,8 +87,7 @@ async def get_stories(
     'job' from up to 200. Each result includes title, url, score, author,
     comment count and the canonical HN discussion link.
     """
-    async with HNClient() as hn:
-        stories = await hn.get_stories(category, limit=limit, offset=offset)
+    stories = await _hn().get_stories(category, limit=limit, offset=offset)
     return [s.stripped() for s in stories] if strip_html else stories
 
 
@@ -93,8 +106,7 @@ async def get_item(
 
     Returns null if no item exists with that id.
     """
-    async with HNClient() as hn:
-        item = await hn.get_item(item_id)
+    item = await _hn().get_item(item_id)
     if item is not None and strip_html:
         return item.stripped()
     return item
@@ -106,14 +118,16 @@ async def get_item(
     )
 )
 async def get_items(
-    item_ids: Annotated[list[int], Field(description="The item ids to fetch, in order.")],
+    item_ids: Annotated[
+        list[int],
+        Field(min_length=1, max_length=100, description="The item ids to fetch, in order (1-100)."),
+    ],
     strip_html: Annotated[
         bool, Field(description="Return plain text instead of HTML in text and title.")
     ] = False,
 ) -> list[Item]:
     """Get many items in one call, preserving order and dropping missing ids."""
-    async with HNClient() as hn:
-        items = await hn.get_items(item_ids)
+    items = await _hn().get_items(item_ids)
     return [i.stripped() for i in items] if strip_html else items
 
 
@@ -145,10 +159,9 @@ async def get_comments(
     Each comment includes a nested `replies` list bounded by `max_depth` and
     `max_per_level`. Comment `text` is HTML unless `strip_html` is set.
     """
-    async with HNClient() as hn:
-        tree = await hn.get_comments(
-            item_id, max_depth=max_depth, max_per_level=max_per_level, offset=offset
-        )
+    tree = await _hn().get_comments(
+        item_id, max_depth=max_depth, max_per_level=max_per_level, offset=offset
+    )
     return [c.stripped() for c in tree] if strip_html else tree
 
 
@@ -167,8 +180,7 @@ async def get_user(
 
     Returns null if the user has no public activity or does not exist.
     """
-    async with HNClient() as hn:
-        user = await hn.get_user(username)
+    user = await _hn().get_user(username)
     if user is not None and strip_html:
         return user.stripped()
     return user
@@ -181,8 +193,7 @@ async def get_user(
 )
 async def get_max_item_id() -> int:
     """Get the id of the most recently created item, useful for walking all items."""
-    async with HNClient() as hn:
-        return await hn.get_max_item_id()
+    return await _hn().get_max_item_id()
 
 
 @mcp.tool(
@@ -192,38 +203,28 @@ async def get_max_item_id() -> int:
 )
 async def get_updates() -> Updates:
     """Get the items and user profiles that changed most recently."""
-    async with HNClient() as hn:
-        return await hn.get_updates()
-
-
-# -- resources (URI-addressable reads) -------------------------------------
+    return await _hn().get_updates()
 
 
 @mcp.resource("hn://stories/{category}")
 async def stories_resource(category: StoryCategory) -> str:
     """The current top stories for a category, as JSON."""
-    async with HNClient() as hn:
-        stories = await hn.get_stories(category, limit=30)
+    stories = await _hn().get_stories(category, limit=30)
     return _dumps(stories)
 
 
 @mcp.resource("hn://item/{item_id}")
 async def item_resource(item_id: int) -> str:
     """A single item as JSON, or `null` when the id has no item."""
-    async with HNClient() as hn:
-        item = await hn.get_item(item_id)
+    item = await _hn().get_item(item_id)
     return _dumps(item)
 
 
 @mcp.resource("hn://user/{username}")
 async def user_resource(username: str) -> str:
     """A user profile as JSON, or `null` when the user is unavailable."""
-    async with HNClient() as hn:
-        user = await hn.get_user(username)
+    user = await _hn().get_user(username)
     return _dumps(user)
-
-
-# -- prompts ---------------------------------------------------------------
 
 
 @mcp.prompt
@@ -251,7 +252,6 @@ def thread_summary(item_id: int, max_depth: int = 2) -> str:
 
 
 def main() -> None:
-    """Console-script entry point. Defaults to stdio transport."""
     parser = argparse.ArgumentParser(description="HackerNews FastMCP server")
     parser.add_argument("--http", action="store_true", help="Serve over HTTP instead of stdio.")
     parser.add_argument("--host", default="127.0.0.1", help="HTTP host.")

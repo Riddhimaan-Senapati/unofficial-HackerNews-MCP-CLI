@@ -79,7 +79,7 @@ two interfaces. The inventory below cites the file that owns each behavior.
 
 ### Packaging and docs
 
-- MIT license, Python 3.10+, deps `fastmcp`, `httpx`, `typer`, `rich`,
+- MIT license, Python 3.11+, deps `fastmcp`, `httpx`, `typer`, `rich`,
   `pydantic`; console scripts `hn` and `hn-mcp` (`pyproject.toml:1`,
   `pyproject.toml:18`).
 - Tests use `pytest` plus `respx` for the client and server, and
