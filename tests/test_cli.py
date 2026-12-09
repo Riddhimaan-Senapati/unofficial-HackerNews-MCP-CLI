@@ -124,13 +124,13 @@ def test_format_rejects_unknown_value():
 
 def test_stories_offset_beyond_cap_fails():
     result = runner.invoke(app, ["stories", "ask", "--offset", "200", "--limit", "30"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "200" in result.output
 
 
 def test_stories_limit_capped_per_category():
     result = runner.invoke(app, ["stories", "ask", "--limit", "250"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "200" in result.output
     assert "hn stories ask --limit 200" in result.output
 
@@ -171,3 +171,93 @@ def test_comments_nested_output(fmt: str, expected: str):
 
     assert result.exit_code == 0
     assert result.stdout == expected
+
+
+def test_short_help_flag():
+    result = runner.invoke(app, ["-h"])
+    assert result.exit_code == 0
+    assert "stories" in result.output
+
+
+@respx.mock
+def test_piped_output_defaults_to_plain_text():
+    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[8863]))
+    respx.get(f"{BASE_URL}/item/8863.json").mock(
+        return_value=httpx.Response(200, json={"id": 8863, "type": "story", "title": "Dropbox"})
+    )
+    result = runner.invoke(app, ["stories", "top", "--limit", "1"])
+    assert result.exit_code == 0
+    assert "1. Dropbox" in result.stdout
+    assert "┃" not in result.stdout
+
+
+@respx.mock
+def test_missing_item_exits_3():
+    respx.get(f"{BASE_URL}/item/1.json").mock(return_value=httpx.Response(200, json=None))
+    result = runner.invoke(app, ["item", "1"])
+    assert result.exit_code == 3
+    assert result.stdout == ""
+
+
+@respx.mock
+def test_network_error_is_clean_and_exits_4():
+    respx.get(f"{BASE_URL}/item/1.json").mock(side_effect=httpx.ConnectError("boom"))
+    result = runner.invoke(app, ["item", "1"])
+    assert result.exit_code == 4
+    assert "Traceback" not in result.output
+    assert "--timeout" in result.stderr
+
+
+@respx.mock
+def test_json_mode_reports_errors_as_json_on_stderr():
+    respx.get(f"{BASE_URL}/item/1.json").mock(side_effect=httpx.ConnectError("boom"))
+    result = runner.invoke(app, ["item", "1", "--json"])
+    assert result.exit_code == 4
+    assert result.stdout == ""
+    error = json.loads(result.stderr)["error"]
+    assert error["code"] == "network"
+    assert error["transient"] is True
+
+
+def test_interrupt_exits_130(monkeypatch):
+    async def interrupted(operation):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("hn.cli._with_client", interrupted)
+    result = runner.invoke(app, ["item", "1"])
+    assert result.exit_code == 130
+    assert "Traceback" not in result.output
+
+
+def test_timeout_reads_env_var(monkeypatch):
+    seen = {}
+
+    async def capture(operation):
+        from hn.cli import _state
+
+        seen["timeout"] = _state["timeout"]
+
+    monkeypatch.setattr("hn.cli._with_client", capture)
+    runner.invoke(app, ["max-item"], env={"HN_TIMEOUT": "2.5"})
+    assert seen["timeout"] == 2.5
+
+
+@respx.mock
+def test_items_reads_ids_from_stdin_in_order():
+    for i in (2, 1):
+        respx.get(f"{BASE_URL}/item/{i}.json").mock(
+            return_value=httpx.Response(200, json={"id": i, "type": "story", "title": f"t{i}"})
+        )
+    result = runner.invoke(app, ["items", "-", "--json"], input="2\n1\n")
+    assert result.exit_code == 0
+    assert [i["id"] for i in json.loads(result.stdout)] == [2, 1]
+
+
+def test_items_rejects_non_integer_ids():
+    result = runner.invoke(app, ["items", "abc"])
+    assert result.exit_code == 2
+
+
+def test_items_rejects_oversized_batch():
+    result = runner.invoke(app, ["items", *map(str, range(101))])
+    assert result.exit_code == 2

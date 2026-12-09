@@ -89,6 +89,7 @@ hn stories show            # latest Show HN
 hn stories job             # latest job postings
 
 hn item 8863               # a single story, comment, job, or poll
+hn items 8863 121003       # up to 100 items in order; pass - to read ids from stdin
 hn comments 8863           # threaded comment tree (--depth, --limit, --offset)
 hn user pg                 # a user's profile (case-sensitive name)
 
@@ -96,19 +97,35 @@ hn max-item                # id of the most recently created item
 hn updates                 # recently changed items and profiles
 
 hn --version               # print the installed version
+hn -t 5 stories top        # per-request timeout in seconds (or set HN_TIMEOUT)
 ```
 
-Every command takes `--format` (`-f`): `table` (the default), `json`,
-`markdown`, or `text`. Use `json` for scripting; `markdown` and `text` strip
-HTML. Use `--json` as a shortcut for `--format json`. If you pass both options,
-`--json` takes precedence. For the story lists, `--offset` plus `--limit` must
+Every command takes `--format` (`-f`): `table`, `json`, `markdown`, or `text`.
+The default is `table` in a terminal and `text` when output is piped. Use `json`
+for scripting; `markdown` and `text` strip HTML. Use `--json` as a shortcut for
+`--format json`. If you pass both options, `--json` takes precedence. Color is
+off when output is not a terminal, and when `NO_COLOR` or `TERM=dumb` is set. For the story lists, `--offset` plus `--limit` must
 stay within the category's cap, 500 stories for top, new, and best, or 200 for
 ask, show, and job.
 
 ```bash
 hn stories top -n 5 --json | jq -r '.[] | "\(.title) (\(.url // .hn_url))"'
 hn user pg --json | jq .karma
+hn stories top -n 5 --json | jq '.[].id' | hn items - --json
 ```
+
+Data goes to stdout and messages go to stderr. With `--json`, errors are also
+JSON on stderr: `{"error": {"code", "message", "transient", "suggestion"}}`.
+Network errors print one line, not a traceback.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Unexpected error |
+| 2 | Usage error, such as a bad flag or an `--offset` past the category's cap |
+| 3 | Not found: no item or user with that id or name |
+| 4 | Network error or timeout; safe to retry |
+| 130 | Interrupted with Ctrl-C |
 
 Run `hn --help` for the full command list, or `hn <command> --help` for that
 command's options and examples.

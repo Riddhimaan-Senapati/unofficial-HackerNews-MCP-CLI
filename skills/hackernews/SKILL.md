@@ -40,10 +40,15 @@ with `uv run`.
 
 ## CLI usage
 
-Every command takes `--format` (`-f`): `table` (the default), `json`,
-`markdown`, or `text`. Use `--json` as a shortcut for `--format json`. If you
-pass both options, `--json` takes precedence. Markdown and text output strip
-HTML.
+Every command takes `--format` (`-f`): `table`, `json`, `markdown`, or `text`.
+The default is `table` in a terminal and `text` when output is piped. Use
+`--json` as a shortcut for `--format json`. If you pass both options, `--json`
+takes precedence. Markdown and text output strip HTML. `-t`/`--timeout` (or
+`HN_TIMEOUT`) sets the per-request timeout in seconds.
+
+Exit codes: 0 success, 1 unexpected error, 2 usage error, 3 not found, 4
+network error (safe to retry), 130 interrupted. With `--json`, errors are JSON
+on stderr with `code`, `message`, `transient`, and `suggestion` keys.
 
 ### Story lists
 
@@ -60,12 +65,14 @@ hn stories job                 # latest job postings
 
 The top, new, and best lists draw from up to 500 stories. The ask, show, and job
 lists draw from up to 200. `--offset` plus `--limit` must stay within the
-category's cap, or the CLI exits non-zero with a suggestion.
+category's cap, or the CLI exits with code 2 and a suggestion.
 
 ### A single item
 
 ```bash
 hn item 8863           # story, comment, job, or poll by id
+hn items 8863 121003   # up to 100 items in order, missing ids skipped
+echo "8863 121003" | hn items - --json   # ids from stdin
 ```
 
 ### A comment thread
@@ -167,7 +174,7 @@ Read-only JSON at stable URIs:
 ## Notes and gotchas
 
 - Missing data returns `null`, not an error. Unknown item ids and users without
-  public activity come back as `null`; the CLI exits non-zero with a message.
+  public activity come back as `null`; the CLI exits with code 3 and a message.
 - HTML lives in the text fields. The `text`, `title`, and `about` fields may
   contain HTML entities and tags. The CLI strips them for display, and
   `--format markdown` and `--format text` strip them too; the MCP tools take

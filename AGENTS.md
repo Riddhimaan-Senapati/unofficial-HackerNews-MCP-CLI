@@ -29,7 +29,10 @@ The layers, in order:
   and story-list cap). Add a category or a model field here, not in each
   interface.
 - `src/hn/cli.py` does formatting and wire-up only. Every command takes
-  `--format`, and `--json` is a shortcut for `--format json`. `src/hn/server.py`
+  `--format` (table in a terminal, text when piped), and `--json` is a shortcut
+  for `--format json`. Report failures through `_fail` with the `EXIT_*` code
+  that fits, never a traceback; `_run` already maps `HNError` to exit 4 and
+  Ctrl-C to 130. Keep the exit codes stable: scripts and agents depend on them. `src/hn/server.py`
   does the same over MCP and also exposes
   `hn://` resources and the `daily_digest` and `thread_summary` prompts.
 - `skills/` holds the agent-facing skills and is the source of truth:
