@@ -4,4 +4,4 @@ Wraps the official HackerNews Firebase API (https://github.com/HackerNews/API)
 with an async client, a FastMCP server, and an argparse CLI.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

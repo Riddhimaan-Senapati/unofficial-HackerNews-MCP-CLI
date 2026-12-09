@@ -39,7 +39,7 @@ body:
     attributes:
       label: Package version
       description: Output of `hn --version`.
-      placeholder: "0.3.0"
+      placeholder: "0.4.0"
     validations:
       required: true
   - type: input
