@@ -305,14 +305,15 @@ def _comment_lines(tree: list[Comment], *, markdown: bool, indent: int = 0) -> I
 
 
 def _print_comment(node: Comment, indent: int) -> None:
-    pad = "  " * indent
-    _console().print(
-        f"{pad}[green]{escape(node.by or '[deleted]')}[/] [dim]| {_relative_time(node.time)}[/]"
-    )
+    from rich.padding import Padding
+
+    def show(markup: str) -> None:
+        _console().print(Padding(markup, (0, 0, 0, 2 * indent), expand=False))
+
+    show(f"[green]{escape(node.by or '[deleted]')}[/] [dim]| {_relative_time(node.time)}[/]")
     text = _plain(node.text)
     if text:
-        for line in text.splitlines():
-            _console().print(f"{pad}{escape(line)}")
+        show(escape(text))
     _console().print()
     for reply in node.replies:
         _print_comment(reply, indent + 1)

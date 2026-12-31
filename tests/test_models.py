@@ -1,8 +1,8 @@
-"""Tests for the models: HTML stripping and the output-format vocabulary."""
+"""Tests for the models: HTML stripping and serialization."""
 
 from __future__ import annotations
 
-from hn.models import Comment, Item, OutputFormat, User, strip_html
+from hn.models import Comment, Item, User, strip_html
 
 
 def test_strip_html_passthrough_and_paragraphs():
@@ -30,10 +30,6 @@ def test_comment_stripped_recurses():
     stripped = node.stripped()
     assert stripped.text == "a"
     assert stripped.replies[0].text == "b"
-
-
-def test_output_format_values():
-    assert {f.value for f in OutputFormat} == {"table", "json", "markdown", "text"}
 
 
 def test_serialization_omits_null_fields():

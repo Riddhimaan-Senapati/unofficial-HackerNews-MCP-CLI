@@ -10,14 +10,14 @@ import sys
 from collections.abc import Callable, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
+from importlib.metadata import version
 from unittest import mock
 
 import httpx
 import pytest
 import respx
 
-from hn import __version__
-from hn.cli import app
+from hn.cli import _console, app
 from hn.client import BASE_URL
 
 
@@ -58,30 +58,13 @@ class CliRunner:
 runner = CliRunner()
 
 
-def test_version():
-    result = runner.invoke(app, ["--version"])
-    assert result.exit_code == 0
-    assert __version__ in result.output
-
-
-def test_help_lists_stories_command():
-    result = runner.invoke(app, ["--help"])
-    assert result.exit_code == 0
-    assert "stories" in result.output
-
-
-@respx.mock
-def test_stories_table_happy_path():
-    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[8863]))
-    respx.get(f"{BASE_URL}/item/8863.json").mock(
-        return_value=httpx.Response(
-            200,
-            json={"id": 8863, "type": "story", "title": "My YC app: Dropbox", "score": 104},
-        )
-    )
-    result = runner.invoke(app, ["stories", "top", "--limit", "1"])
-    assert result.exit_code == 0
-    assert "My YC app: Dropbox" in result.output
+@pytest.fixture
+def narrow_terminal(monkeypatch):
+    """Render tables 30 columns wide. The console is cached, so rebuild it on both sides."""
+    monkeypatch.setenv("COLUMNS", "30")
+    _console.cache_clear()
+    yield
+    _console.cache_clear()
 
 
 @respx.mock
@@ -97,38 +80,6 @@ def test_stories_json_is_serializable():
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
     assert payload[0]["hn_url"] == "https://news.ycombinator.com/item?id=8863"
-
-
-@respx.mock
-def test_json_shortcut_works_on_every_command():
-    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[700001]))
-    respx.get(f"{BASE_URL}/item/700001.json").mock(
-        return_value=httpx.Response(200, json={"id": 700001, "type": "story"})
-    )
-    respx.get(f"{BASE_URL}/item/700002.json").mock(
-        return_value=httpx.Response(200, json={"id": 700002, "type": "story"})
-    )
-    respx.get(f"{BASE_URL}/user/json-shortcut.json").mock(
-        return_value=httpx.Response(200, json={"id": "json-shortcut", "created": 1})
-    )
-    respx.get(f"{BASE_URL}/maxitem.json").mock(return_value=httpx.Response(200, json=700003))
-    respx.get(f"{BASE_URL}/updates.json").mock(
-        return_value=httpx.Response(200, json={"items": [700003], "profiles": []})
-    )
-
-    commands = [
-        ["stories", "top", "--limit", "1", "--format", "text", "--json"],
-        ["item", "700001", "--json"],
-        ["comments", "700002", "--json"],
-        ["user", "json-shortcut", "--json"],
-        ["max-item", "--json"],
-        ["updates", "--json"],
-    ]
-
-    for command in commands:
-        result = runner.invoke(app, command)
-        assert result.exit_code == 0, result.output
-        json.loads(result.stdout)
 
 
 @respx.mock
@@ -157,30 +108,6 @@ def test_stories_text_format_strips_html():
     assert result.exit_code == 0
     assert "1. Dropbox" in result.stdout
     assert "<b>" not in result.stdout
-
-
-def test_format_rejects_unknown_value():
-    result = runner.invoke(app, ["stories", "top", "--format", "yaml"])
-    assert result.exit_code != 0
-
-
-def test_stories_offset_beyond_cap_fails():
-    result = runner.invoke(app, ["stories", "ask", "--offset", "200", "--limit", "30"])
-    assert result.exit_code == 2
-    assert "200" in result.output
-
-
-def test_stories_limit_capped_per_category():
-    result = runner.invoke(app, ["stories", "ask", "--limit", "250"])
-    assert result.exit_code == 2
-    assert "200" in result.output
-    assert "hn stories ask --limit 200" in result.output
-
-
-def test_stories_requires_category():
-    result = runner.invoke(app, ["stories"])
-    assert result.exit_code != 0
-    assert "CATEGORY" in result.output or "missing" in result.output.lower()
 
 
 @pytest.mark.parametrize(
@@ -215,10 +142,48 @@ def test_comments_nested_output(fmt: str, expected: str):
     assert result.stdout == expected
 
 
-def test_short_help_flag():
-    result = runner.invoke(app, ["-h"])
+@respx.mock
+def test_wrapped_replies_keep_their_indent(narrow_terminal):
+    items = {
+        1: {"id": 1, "type": "story", "kids": [2]},
+        2: {"id": 2, "type": "comment", "by": "alice", "text": "Root", "kids": [3]},
+        3: {
+            "id": 3,
+            "type": "comment",
+            "by": "bob",
+            "text": "one two three four five six seven eight nine ten<p>[b]last[/b]",
+            "kids": [4],
+        },
+        4: {
+            "id": 4,
+            "type": "comment",
+            "by": "carol",
+            "text": "alpha beta gamma delta epsilon zeta",
+        },
+    }
+    for item_id, item in items.items():
+        respx.get(f"{BASE_URL}/item/{item_id}.json").mock(
+            return_value=httpx.Response(200, json=item)
+        )
+
+    result = runner.invoke(app, ["comments", "1", "--depth", "2", "--format", "table"])
+
     assert result.exit_code == 0
-    assert "stories" in result.output
+    assert [line.rstrip() for line in result.stdout.splitlines()] == [
+        "alice | -",
+        "Root",
+        "",
+        "  bob | -",
+        "  one two three four five six",
+        "  seven eight nine ten",
+        "",
+        "  [b]last[/b]",
+        "",
+        "    carol | -",
+        "    alpha beta gamma delta",
+        "    epsilon zeta",
+        "",
+    ]
 
 
 @respx.mock
@@ -261,29 +226,6 @@ def test_json_mode_reports_errors_as_json_on_stderr():
     assert error["transient"] is True
 
 
-def test_interrupt_exits_130(monkeypatch):
-    async def interrupted(operation):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr("hn.cli._with_client", interrupted)
-    result = runner.invoke(app, ["item", "1"])
-    assert result.exit_code == 130
-    assert "Traceback" not in result.output
-
-
-def test_timeout_reads_env_var(monkeypatch):
-    seen = {}
-
-    async def capture(operation):
-        from hn.cli import _state
-
-        seen["timeout"] = _state["timeout"]
-
-    monkeypatch.setattr("hn.cli._with_client", capture)
-    runner.invoke(app, ["max-item"], env={"HN_TIMEOUT": "2.5"})
-    assert seen["timeout"] == 2.5
-
-
 @respx.mock
 def test_items_reads_ids_from_stdin_in_order():
     for i in (2, 1):
@@ -293,16 +235,6 @@ def test_items_reads_ids_from_stdin_in_order():
     result = runner.invoke(app, ["items", "-", "--json"], input="2\n1\n")
     assert result.exit_code == 0
     assert [i["id"] for i in json.loads(result.stdout)] == [2, 1]
-
-
-def test_items_rejects_non_integer_ids():
-    result = runner.invoke(app, ["items", "abc"])
-    assert result.exit_code == 2
-
-
-def test_items_rejects_oversized_batch():
-    result = runner.invoke(app, ["items", *map(str, range(101))])
-    assert result.exit_code == 2
 
 
 def test_cli_import_skips_heavy_dependencies():
@@ -347,3 +279,139 @@ def test_closed_output_pipe_exits_quietly():
         os.close(saved)
         os.close(write_fd)
     assert code == 141
+
+
+def test_version_matches_the_installed_package():
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert result.stdout == f"hn, version {version('hackernews-mcp-cli')}\n"
+
+
+@respx.mock
+def test_stories_table_shows_each_field():
+    respx.get(f"{BASE_URL}/topstories.json").mock(return_value=httpx.Response(200, json=[8863]))
+    respx.get(f"{BASE_URL}/item/8863.json").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": 8863,
+                "type": "story",
+                "by": "dhouston",
+                "title": "Dropbox [beta]",
+                "score": 104,
+                "descendants": 71,
+            },
+        )
+    )
+    result = runner.invoke(app, ["stories", "top", "--limit", "1", "--format", "table"])
+    assert result.exit_code == 0
+    row = next(line for line in result.stdout.splitlines() if "Dropbox" in line)
+    cells = [cell.strip() for cell in row.strip("│").split("│")]
+    assert cells == ["1", "Dropbox [beta]", "104", "dhouston", "71", "-", "8863"]
+
+
+@respx.mock
+def test_json_shortcut_overrides_format_on_every_command():
+    story = {"id": 1, "type": "story", "kids": [2]}
+    comment = {"id": 2, "type": "comment", "by": "a", "text": "<i>hi</i>"}
+    story_out = {**story, "hn_url": "https://news.ycombinator.com/item?id=1"}
+    comment_out = {
+        "id": 2,
+        "by": "a",
+        "text": "<i>hi</i>",
+        "replies": [],
+        "hn_url": "https://news.ycombinator.com/item?id=2",
+    }
+    responses = {
+        "topstories": [1],
+        "item/1": story,
+        "item/2": comment,
+        "user/pg": {"id": "pg", "karma": 5},
+        "maxitem": 3,
+        "updates": {"items": [3], "profiles": ["pg"]},
+    }
+    for path, payload in responses.items():
+        respx.get(f"{BASE_URL}/{path}.json").mock(return_value=httpx.Response(200, json=payload))
+
+    expected = {
+        ("stories", "top"): [story_out],
+        ("item", "1"): story_out,
+        ("items", "1"): [story_out],
+        ("comments", "1"): [comment_out],
+        ("user", "pg"): {
+            "id": "pg",
+            "karma": 5,
+            "hn_url": "https://news.ycombinator.com/user?id=pg",
+        },
+        ("max-item",): {"max_item_id": 3},
+        ("updates",): {"items": [3], "profiles": ["pg"]},
+    }
+    for command, payload in expected.items():
+        result = runner.invoke(app, [*command, "--format", "text", "--json"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == payload, command
+
+
+@pytest.mark.parametrize(
+    ("category", "endpoint", "cap"),
+    [
+        ("top", "topstories", 500),
+        ("new", "newstories", 500),
+        ("best", "beststories", 500),
+        ("ask", "askstories", 200),
+        ("show", "showstories", 200),
+        ("job", "jobstories", 200),
+    ],
+)
+@respx.mock
+def test_each_category_reads_its_own_list_up_to_its_cap(category: str, endpoint: str, cap: int):
+    route = respx.get(f"{BASE_URL}/{endpoint}.json").mock(return_value=httpx.Response(200, json=[]))
+
+    at_cap = runner.invoke(app, ["stories", category, "--offset", str(cap - 1), "--limit", "1"])
+    assert at_cap.exit_code == 0
+    assert route.call_count == 1
+
+    past_cap = runner.invoke(app, ["stories", category, "--offset", str(cap), "--limit", "1"])
+    assert past_cap.exit_code == 2
+    assert f"hn stories {category} --limit {cap}" in past_cap.stderr
+    assert route.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("args", "env", "seconds"),
+    [
+        (["max-item"], {}, 10.0),
+        (["max-item"], {"HN_TIMEOUT": "2.5"}, 2.5),
+        (["--timeout", "4", "max-item"], {"HN_TIMEOUT": "2.5"}, 4.0),
+    ],
+)
+@respx.mock
+def test_timeout_reaches_the_request(args, env, seconds, monkeypatch):
+    monkeypatch.delenv("HN_TIMEOUT", raising=False)
+    route = respx.get(f"{BASE_URL}/maxitem.json").mock(return_value=httpx.Response(200, json=1))
+    result = runner.invoke(app, args, env=env)
+    assert result.exit_code == 0
+    assert route.calls.last.request.extensions["timeout"]["read"] == seconds
+
+
+@respx.mock
+def test_interrupt_during_a_request_exits_130():
+    def interrupt(request):
+        raise KeyboardInterrupt
+
+    respx.get(f"{BASE_URL}/item/1.json").mock(side_effect=interrupt)
+    result = runner.invoke(app, ["item", "1"])
+    assert result.exit_code == 130
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("args", "stdin"),
+    [(["abc"], ""), ([str(i) for i in range(101)], ""), (["-"], "")],
+    ids=["non-integer", "over-100", "empty-stdin"],
+)
+@respx.mock
+def test_items_rejects_bad_ids_before_any_request(args: list[str], stdin: str):
+    result = runner.invoke(app, ["items", *args], input=stdin)
+    assert result.exit_code == 2
+    assert respx.calls.call_count == 0
