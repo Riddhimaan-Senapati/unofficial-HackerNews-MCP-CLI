@@ -1,4 +1,4 @@
-"""FastMCP server exposing the HackerNews API as MCP tools, resources, and prompts."""
+"""FastAPI app exposing the HackerNews API as MCP tools, resources, and prompts."""
 
 from __future__ import annotations
 
@@ -8,10 +8,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
+from fastapi import FastAPI
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
+from . import __version__
 from .client import HNClient
 from .models import Comment, Item, StoryCategory, Updates, User
 
@@ -36,9 +38,11 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
             await client.aclose()
 
 
-mcp = FastMCP(
-    name="HackerNews",
+app = FastAPI(title="HackerNews", version=__version__)
+
+mcp = app.mcp(
     lifespan=_lifespan,
+    mask_error_details=False,
     instructions=(
         "Tools for the official HackerNews API. Use `get_stories` for the front "
         "page and category lists (top/new/best/ask/show/job), `get_item` for a "
@@ -252,14 +256,16 @@ def thread_summary(item_id: int, max_depth: int = 2) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="HackerNews FastMCP server")
+    parser = argparse.ArgumentParser(description="HackerNews MCP server")
     parser.add_argument("--http", action="store_true", help="Serve over HTTP instead of stdio.")
     parser.add_argument("--host", default="127.0.0.1", help="HTTP host.")
     parser.add_argument("--port", type=int, default=8000, help="HTTP port.")
     args = parser.parse_args()
 
     if args.http:
-        mcp.run(transport="http", host=args.host, port=args.port)
+        import uvicorn
+
+        uvicorn.run(app, host=args.host, port=args.port)
     else:
         mcp.run()
 

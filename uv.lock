@@ -23,6 +23,15 @@ wheels = [
 ]
 
 [[package]]
+name = "annotated-doc"
+version = "0.0.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0b/7d/bdbf3062e5dae31da8b3de1e3269110beb93d268df4a7f6d22b167c6cee0/annotated_doc-0.0.7.tar.gz", hash = "sha256:0a30ef8f5322a4173720ae6712dc9a5e58f5a19868f3f167b4b5778db066c2b5", size = 10764, upload-time = "2026-11-18T11:06:55.181Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5e/b1/9530d6bee606979d54501adcc767d958a38929827f11a524b0d93429d2ad/annotated_doc-0.0.7-py3-none-any.whl", hash = "sha256:6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6", size = 5286, upload-time = "2026-11-18T11:06:54.096Z" },
+]
+
+[[package]]
 name = "annotated-types"
 version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -372,44 +381,71 @@ wheels = [
 ]
 
 [[package]]
+name = "fastapi"
+version = "0.170.8"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "annotated-doc" },
+    { name = "anyio" },
+    { name = "opentelemetry-api" },
+    { name = "pydantic" },
+    { name = "starlette" },
+    { name = "typing-extensions" },
+    { name = "typing-inspection" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/87/01/d06ed80b4faf9952d904eb62c8624bc2dfa0e26fbaa102794e5935afeb65/fastapi-0.170.8.tar.gz", hash = "sha256:f73dcb3d193a2ad9bdeb811e12498bf874ca686e38443d6c674a69f423abd677", size = 585213, upload-time = "2026-12-30T18:54:23.983Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/ab/6e6a35ffe23776482ca377e2efa54540ba48803d3d2597b5cb063ca744b1/fastapi-0.170.8-py3-none-any.whl", hash = "sha256:f0e181b83c1b1f6e340d74e1506ff6c344495273b5bf910f6f73af6a9961f8ce", size = 171123, upload-time = "2026-12-30T18:54:22.358Z" },
+]
+
+[package.optional-dependencies]
+mcp = [
+    { name = "fastmcp-slim", extra = ["server"] },
+]
+
+[[package]]
 name = "fastmcp"
-version = "4.2.8"
+version = "4.2.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastmcp-slim", extra = ["client", "server"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b4/fa/32c875153a6e98b144efe7238ffbb0988e2b8936d317bd3ecd05e81ae4ca/fastmcp-4.2.8.tar.gz", hash = "sha256:57a1081526636d97e67a66559b5627ec99297b8564db679fff932e33ee043f41", size = 42064781, upload-time = "2026-12-09T17:40:51.725Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/41/717e4b09c5c7076d69751d2792729f8b1c05e22d09f59c04d37fc3fc0936/fastmcp-4.2.12.tar.gz", hash = "sha256:646a31f4aa9d26f6131ca9ed391db516dfd89816630906e9ffb77a1a33dd5b6e", size = 42507550, upload-time = "2026-12-28T22:08:00.419Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dc/9e/d698a4e62c7a58117e0d3bb337f2776ace966aac90b788bc04a48dc3a2e7/fastmcp-4.2.8-py3-none-any.whl", hash = "sha256:bd156e02f373510cf77bd7c9e2b85db58b5dd762a4ed0a3433e2d02781eef2b8", size = 8263, upload-time = "2026-12-09T17:40:48.883Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/e5/6da6848647633470f66591181f09f3f630adffbd084f06363af35b4e4c74/fastmcp-4.2.12-py3-none-any.whl", hash = "sha256:677b729a200c7fa68a3f5de3acd807dbbeec01c209706a291a72ef6747507de1", size = 8272, upload-time = "2026-12-28T22:07:57.227Z" },
 ]
 
 [[package]]
 name = "fastmcp-slim"
-version = "4.2.8"
+version = "4.2.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mcp-types" },
     { name = "platformdirs" },
-    { name = "pydantic", extra = ["email"] },
+    { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-dotenv" },
     { name = "rich" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/69/18/63eadf695e6bbdfb3343b0ba92c081e9dc6386868d73fe90fdc441b21dba/fastmcp_slim-4.2.8.tar.gz", hash = "sha256:11aa95ba7be67d9b1e4d3b455e63098405bed897a632133a46aff51399e3b8e6", size = 845220, upload-time = "2026-12-09T17:40:10.974Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/00/dc/a20c34d776a829c220f05be4c069ded81eb5d98f5f11bedacc78992baef0/fastmcp_slim-4.2.12.tar.gz", hash = "sha256:c48eb5a7c7805718cc502ec451cdcdf53b731dcc88ca830a8e32102d8d97f2f8", size = 901772, upload-time = "2026-12-28T22:06:24.607Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fd/82/ca6fada3a6dec4fe2c97d24f090f49a5f91088d544c80131779f8abe2e22/fastmcp_slim-4.2.8-py3-none-any.whl", hash = "sha256:632d10e3c5e9436c9deff8704559e4e695a73f50b8d1b054db56e5de8dd27040", size = 1035770, upload-time = "2026-12-09T17:40:08.996Z" },
+    { url = "https://files.pythonhosted.org/packages/76/29/c6c46aa7c2241211f149c7abbabecb96193ed0905e2c0ab8f9b8a0598a20/fastmcp_slim-4.2.12-py3-none-any.whl", hash = "sha256:9f76ccaa55ca779a5cd0e8f332f64965e5a57a5199810515248fd148779da006", size = 1098078, upload-time = "2026-12-28T22:06:23.457Z" },
 ]
 
 [package.optional-dependencies]
 client = [
     { name = "beartype", marker = "python_full_version >= '3.15'" },
+    { name = "email-validator" },
     { name = "exceptiongroup" },
     { name = "httpx2" },
     { name = "mcp" },
     { name = "opentelemetry-api" },
+    { name = "packaging" },
     { name = "py-key-value-aio", extra = ["filetree", "memory"] },
+    { name = "pyyaml" },
     { name = "starlette" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
 server = [
     { name = "beartype", marker = "python_full_version >= '3.15'" },
@@ -431,6 +467,7 @@ server = [
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "starlette" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
     { name = "uncalled-for" },
     { name = "uvicorn" },
     { name = "watchfiles" },
@@ -460,10 +497,12 @@ name = "hackernews-mcp-cli"
 version = "0.4.0"
 source = { editable = "." }
 dependencies = [
+    { name = "fastapi", extra = ["mcp"] },
     { name = "fastmcp" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "rich" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -476,10 +515,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2.8" },
+    { name = "fastapi", extras = ["mcp"], specifier = ">=0.170.8" },
+    { name = "fastmcp", specifier = ">=4.2.12" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "rich", specifier = ">=15.0.0" },
+    { name = "uvicorn", specifier = ">=0.56.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -801,11 +842,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8e/25/3ec212432a6031b65f043eaca9c820ddf87c0d0aa330023e64f79fcb5db6/pydantic-2.14.4.tar.gz", hash = "sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba", size = 927354, upload-time = "2026-11-19T12:57:39.767Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl", hash = "sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc", size = 494865, upload-time = "2026-11-19T12:57:37.688Z" },
-]
-
-[package.optional-dependencies]
-email = [
-    { name = "email-validator" },
 ]
 
 [[package]]

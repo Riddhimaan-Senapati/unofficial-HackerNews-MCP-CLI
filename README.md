@@ -1,7 +1,7 @@
 <h1 align="center">unofficial-HackerNews-MCP-CLI</h1>
 
 <p align="center">
-  An unofficial HackerNews MCP server and CLI. Reads the top, new, best, Ask, Show, and job story lists, individual items, threaded comments, and user profiles through one shared async client. Built with FastMCP, with a standard-library argparse CLI.
+  An unofficial HackerNews MCP server and CLI. Reads the top, new, best, Ask, Show, and job story lists, individual items, threaded comments, and user profiles through one shared async client. Built with FastAPI and FastMCP, with a standard-library argparse CLI.
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@ This project wraps the official [HackerNews API](https://github.com/HackerNews/A
 behind one shared async client and exposes it two ways:
 
 - `hn`, an argparse CLI that renders Rich tables in the terminal.
-- `hn-mcp`, a FastMCP server that exposes the same operations as MCP tools for
+- `hn-mcp`, a FastAPI MCP server that exposes the same operations as MCP tools for
   Claude and other MCP clients.
 
 The API is read-only, needs no authentication, and has no rate limit.
@@ -133,8 +133,9 @@ command's options and examples.
 
 ## MCP server
 
-The server uses FastMCP 4 and MCP SDK v2. It supports stdio and streamable
-HTTP transports.
+The server uses FastAPI's [`app.mcp()`](https://fastapi.tiangolo.com/tutorial/mcp/),
+which creates a FastMCP 4 server on MCP SDK v2. It supports stdio and stateless
+streamable HTTP transports.
 
 Run over stdio, the default transport for MCP clients:
 
@@ -146,6 +147,17 @@ Or over HTTP:
 
 ```bash
 hn-mcp --http --host 127.0.0.1 --port 8000
+```
+
+Connect HTTP clients to `http://127.0.0.1:8000/mcp`. Over HTTP the server accepts
+requests addressed to localhost only. To serve it on another hostname, set
+`FASTAPI_PUBLIC_URL` to its public URL, for example `https://hn.example.com`. The
+server has no authentication, so anyone who can reach it can call its tools.
+
+The FastAPI app is `hn.server:app`, so any ASGI server can run it:
+
+```bash
+uv run uvicorn hn.server:app
 ```
 
 Register it with an MCP client such as Claude Desktop or Claude Code:
@@ -210,7 +222,7 @@ src/hn/
   client.py   # shared async HackerNews API client (httpx)
   models.py   # Pydantic models for items, users, comments, and updates
   enums.py    # StoryCategory (endpoint, title, cap), OutputFormat, strip_html
-  server.py   # FastMCP server (hn-mcp)
+  server.py   # FastAPI app and MCP server (hn-mcp)
   cli.py      # argparse CLI (hn)
 skills/hackernews/SKILL.md
 skills/install-hackernews/SKILL.md

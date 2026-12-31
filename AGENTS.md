@@ -9,7 +9,8 @@ A read-only client for the official HackerNews API. One shared async client
 backs two entry points:
 
 - `hn`, an argparse CLI (`src/hn/cli.py`) for the terminal.
-- `hn-mcp`, a FastMCP 4 server (`src/hn/server.py`) on MCP SDK v2. It exposes
+- `hn-mcp`, a FastAPI app (`src/hn/server.py`) whose `app.mcp()` creates a
+  FastMCP 4 server on MCP SDK v2. It exposes
   the same operations as MCP tools, read-only resources, and prompts.
 
 The layers, in order:
@@ -21,6 +22,10 @@ The layers, in order:
   seconds, 4,096 entries) for item, user, and story responses. `max_item` and
   `updates` are never cached. `server.py` reuses one `HNClient` through
   `_hn()`, and the FastMCP lifespan closes it.
+- `server.py` creates `mcp` with FastAPI's `app.mcp()`. Stdio runs `mcp.run()`, and
+  `--http` serves `app` with uvicorn at `/mcp`. Keep `mask_error_details=False`:
+  `app.mcp()` masks errors by default, which hides `HNError` messages from
+  clients. FastAPI dependencies do not apply to MCP tools.
 - Optional model fields use `exclude_if=_is_none` so null fields are omitted
   from output while the output schema stays typed. Add it to new optional
   fields too.

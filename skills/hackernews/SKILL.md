@@ -14,7 +14,7 @@ A read-only client for the official HackerNews API
 async client, so both behave the same way:
 
 - `hn`, an argparse CLI with Rich tables, for terminal use.
-- `hn-mcp`, a FastMCP 4 server exposing the same operations as MCP tools, for
+- `hn-mcp`, a FastAPI MCP server exposing the same operations as MCP tools, for
   MCP clients like Claude Desktop.
 
 The API needs no authentication and has no rate limit. Timestamps are Unix
@@ -130,6 +130,9 @@ Or over HTTP:
 ```bash
 hn-mcp --http --host 127.0.0.1 --port 8000
 ```
+
+Connect HTTP clients to `http://127.0.0.1:8000/mcp`. To serve it on a hostname
+other than localhost, set `FASTAPI_PUBLIC_URL` to its public URL.
 
 Register it with an MCP client by pointing at the `hn-mcp` command (stdio). For
 example, in a Claude Desktop or Claude Code MCP config:

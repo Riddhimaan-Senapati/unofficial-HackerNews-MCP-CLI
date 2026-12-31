@@ -8,8 +8,9 @@ import respx
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from hn import __version__
 from hn.client import BASE_URL
-from hn.server import mcp
+from hn.server import app, mcp
 
 STORY = {
     "id": 8863,
@@ -135,3 +136,35 @@ async def test_get_items_rejects_oversized_batch():
     async with Client(mcp) as client:
         with pytest.raises(ToolError):
             await client.call_tool("get_items", {"item_ids": list(range(101))})
+
+
+async def test_fastapi_app_serves_mcp_over_http():
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://localhost") as client,
+    ):
+        res = await client.post(
+            "/mcp", json=request, headers={"Accept": "application/json, text/event-stream"}
+        )
+    assert res.status_code == 200
+    assert f'"version":"{__version__}"' in res.text.replace(" ", "")
+    assert "HackerNews" in res.text
+
+
+@respx.mock
+async def test_api_failures_reach_the_client_unmasked():
+    respx.get(f"{BASE_URL}/item/1.json").mock(return_value=httpx.Response(500))
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError, match="Request to 'item/1.json' failed"):
+            await client.call_tool("get_item", {"item_id": 1})
