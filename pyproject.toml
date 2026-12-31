@@ -1,6 +1,6 @@
 [project]
 name = "hackernews-mcp-cli"
-version = "0.5.0"
+version = "0.5.1"
 description = "Unofficial HackerNews MCP server and CLI, built with FastAPI and FastMCP"
 readme = "README.md"
 requires-python = ">=3.11"
