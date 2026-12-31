@@ -183,6 +183,8 @@ Read-only JSON at stable URIs:
   contain HTML entities and tags. The CLI strips them for display, and
   `--format markdown` and `--format text` strip them too; the MCP tools take
   `strip_html`, while `--format json` and the resources preserve them raw.
+- HackerNews shortens the visible text of long links. Plain text output, from the
+  CLI or from `strip_html`, shows the full address instead.
 - The client keeps a short in-process cache, about 60 seconds, for item, user,
   and story responses. It mainly helps the long-lived MCP server. `max_item` and
   `updates` are never cached.

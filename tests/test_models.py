@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from hn.models import Comment, Item, User, strip_html
 
 
@@ -10,6 +12,28 @@ def test_strip_html_passthrough_and_paragraphs():
     assert strip_html("<p>a</p><p>b</p>") == "a\n\nb"
     assert strip_html("<p>x &amp; y</p>") == "x & y"
     assert strip_html("  <i>trim</i>  ") == "trim"
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            'see <a href="https:&#x2F;&#x2F;example.com&#x2F;a&#x2F;long?x=1&amp;y=2#L1" '
+            'rel="nofollow">https:&#x2F;&#x2F;example.com&#x2F;a&#x2F;lo...</a> <i>now</i>',
+            "see https://example.com/a/long?x=1&y=2#L1 now",
+        ),
+        (
+            '<a href="https:&#x2F;&#x2F;a.com&#x2F;one">https:&#x2F;&#x2F;a.com&#x2F;o...</a> '
+            '<a href="https:&#x2F;&#x2F;b.com&#x2F;two">https:&#x2F;&#x2F;b.com&#x2F;t...</a>',
+            "https://a.com/one https://b.com/two",
+        ),
+        ('<a href="https:&#x2F;&#x2F;a.com">https:&#x2F;&#x2F;a.com</a>', "https://a.com"),
+        ('<a href="https:&#x2F;&#x2F;a.com">read on...</a>', "read on..."),
+    ],
+    ids=["shortened", "two-links", "already-full", "other-text"],
+)
+def test_strip_html_restores_shortened_links(html: str, expected: str):
+    assert strip_html(html) == expected
 
 
 def test_item_stripped_leaves_original_untouched():

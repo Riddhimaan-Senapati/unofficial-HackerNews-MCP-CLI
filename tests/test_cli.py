@@ -20,6 +20,11 @@ import respx
 from hn.cli import _console, app
 from hn.client import BASE_URL
 
+SHORTENED_LINK = (
+    '<a href="https:&#x2F;&#x2F;example.com&#x2F;long&#x2F;path" rel="nofollow">'
+    "https:&#x2F;&#x2F;example.com&#x2F;lo...</a>"
+)
+
 
 @dataclass
 class Result:
@@ -415,3 +420,18 @@ def test_items_rejects_bad_ids_before_any_request(args: list[str], stdin: str):
     result = runner.invoke(app, ["items", *args], input=stdin)
     assert result.exit_code == 2
     assert respx.calls.call_count == 0
+
+
+@pytest.mark.parametrize("fmt", ["table", "text", "markdown"])
+@respx.mock
+def test_shortened_links_show_the_full_address(fmt: str):
+    responses = {
+        "item/1": {"id": 1, "type": "story", "text": SHORTENED_LINK, "kids": [2]},
+        "item/2": {"id": 2, "type": "comment", "by": "a", "text": SHORTENED_LINK},
+        "user/pg": {"id": "pg", "about": SHORTENED_LINK},
+    }
+    for path, payload in responses.items():
+        respx.get(f"{BASE_URL}/{path}.json").mock(return_value=httpx.Response(200, json=payload))
+    for command in (["item", "1"], ["comments", "1"], ["user", "pg"]):
+        result = runner.invoke(app, [*command, "--format", fmt])
+        assert "https://example.com/long/path" in result.stdout, command

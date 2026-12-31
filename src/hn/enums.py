@@ -11,6 +11,7 @@ from html import unescape
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _PARAGRAPH_RE = re.compile(r"<p>")
+_LINK_RE = re.compile(r'<a\b[^>]*?\bhref="([^"]*)"[^>]*>(.*?)</a>', re.DOTALL)
 
 
 class OutputFormat(StrEnum):
@@ -22,10 +23,18 @@ class OutputFormat(StrEnum):
     text = "text"
 
 
+def _full_link(match: re.Match[str]) -> str:
+    """Undo HackerNews shortening long link text to the start of the address plus "..."."""
+    href, label = match.groups()
+    shortened = label.endswith("...") and unescape(href).startswith(unescape(label[:-3]))
+    return href if shortened else label
+
+
 def strip_html(value: str | None) -> str | None:
     if value is None:
         return None
-    text = _PARAGRAPH_RE.sub("\n\n", value)
+    text = _LINK_RE.sub(_full_link, value)
+    text = _PARAGRAPH_RE.sub("\n\n", text)
     text = _TAG_RE.sub("", text)
     return unescape(text).strip()
 

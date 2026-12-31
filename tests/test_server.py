@@ -224,3 +224,16 @@ async def test_get_items_rejects_oversized_batch_before_any_request():
         with pytest.raises(ToolError):
             await client.call_tool("get_items", {"item_ids": list(range(101))})
     assert respx.calls.call_count == 0
+
+
+@respx.mock
+async def test_strip_html_keeps_full_link_addresses():
+    link = (
+        '<a href="https:&#x2F;&#x2F;example.com&#x2F;long&#x2F;path" rel="nofollow">'
+        "https:&#x2F;&#x2F;example.com&#x2F;lo...</a>"
+    )
+    _mock("item/1", {"id": 1, "type": "story", "kids": [2]})
+    _mock("item/2", {"id": 2, "type": "comment", "text": link})
+    async with Client(mcp) as client:
+        res = await client.call_tool("get_comments", {"item_id": 1, "strip_html": True})
+    assert res.structured_content["result"][0]["text"] == "https://example.com/long/path"
